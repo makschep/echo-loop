@@ -60,12 +60,53 @@ class AudioSynthesizer {
 
     if (!this.ctx || !this.masterFilter || this.muted) return;
     const now = this.ctx.currentTime;
-    const targetFreq = flag ? 1750 : 16000;
+    const targetFreq = flag ? 1650 : 16000;
     this.masterFilter.frequency.cancelScheduledValues(now);
     this.masterFilter.frequency.setTargetAtTime(targetFreq, now, 0.045);
+
+    // Деликатный низкочастотный тактильный импульс входа в 2.5D-фокус
+    if (flag) {
+      this.playTone(146.83, {
+        type: 'sine',
+        attack: 0.01,
+        decay: 0.14,
+        volume: 0.055,
+        endFreq: 110
+      });
+    }
   }
 
-  playTone(freq, { type = 'sine', delay = 0, attack = 0.005, decay = 0.12, volume = 0.12, endFreq = null } = {}) {
+  /**
+   * Вычисляет панораму (-0.65..+0.65) и коэффициент глубины (0.84..1.0) по позиции на 2.5D-столе.
+   */
+  spatialFromArena(x, y, w, h) {
+    if (!Number.isFinite(x) || !Number.isFinite(w) || w <= 0) {
+      return { pan: 0, depthGain: 1 };
+    }
+    const nx = Math.max(-1, Math.min(1, (x / w) * 2 - 1));
+    const ny = Number.isFinite(y) && Number.isFinite(h) && h > 0
+      ? Math.max(0, Math.min(1, y / h))
+      : 0.5;
+    // Верхняя (дальняя в 2.5D) часть стола звучит чуть мягче, передняя — ближе и плотнее
+    return {
+      pan: nx * 0.62,
+      depthGain: 0.85 + ny * 0.17
+    };
+  }
+
+  playTone(
+    freq,
+    {
+      type = 'sine',
+      delay = 0,
+      attack = 0.005,
+      decay = 0.12,
+      volume = 0.12,
+      endFreq = null,
+      pan = 0,
+      depthGain = 1
+    } = {}
+  ) {
     const ctx = this.ensureContext();
     const out = this.getOutputNode();
     if (!ctx || !out) return;
@@ -80,12 +121,21 @@ class AudioSynthesizer {
       osc.frequency.exponentialRampToValueAtTime(endFreq, start + decay);
     }
 
+    const effVol = Math.max(0.0002, volume * depthGain);
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(volume, start + attack);
+    gain.gain.linearRampToValueAtTime(effVol, start + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
 
     osc.connect(gain);
-    gain.connect(out);
+
+    if (typeof ctx.createStereoPanner === 'function' && Math.abs(pan) > 0.01) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), start);
+      gain.connect(panner);
+      panner.connect(out);
+    } else {
+      gain.connect(out);
+    }
 
     osc.start(start);
     osc.stop(start + attack + decay + 0.015);
@@ -101,7 +151,7 @@ class AudioSynthesizer {
     });
   }
 
-  playCollect(combo = 1, stepIndex = 0) {
+  playCollect(combo = 1, stepIndex = 0, spatial = {}) {
     const idx = Math.min(PENTATONIC.length - 2, Math.max(0, (combo - 1) + (stepIndex % 3)));
     const baseFreq = PENTATONIC[idx];
     const fifthFreq = PENTATONIC[Math.min(PENTATONIC.length - 1, idx + 2)];
@@ -111,7 +161,9 @@ class AudioSynthesizer {
       attack: 0.004,
       decay: 0.13,
       volume: 0.14,
-      endFreq: baseFreq
+      endFreq: baseFreq,
+      pan: spatial.pan || 0,
+      depthGain: spatial.depthGain || 1
     });
 
     this.playTone(fifthFreq, {
@@ -119,54 +171,62 @@ class AudioSynthesizer {
       delay: 0.012,
       attack: 0.004,
       decay: 0.075,
-      volume: 0.045
+      volume: 0.046,
+      pan: spatial.pan || 0,
+      depthGain: spatial.depthGain || 1
     });
   }
 
-  playGraze() {
+  playGraze(spatial = {}) {
     this.playTone(PENTATONIC[8], {
       type: 'triangle',
       attack: 0.003,
       decay: 0.055,
-      volume: 0.07,
-      endFreq: PENTATONIC[9]
+      volume: 0.072,
+      endFreq: PENTATONIC[9],
+      pan: spatial.pan || 0,
+      depthGain: spatial.depthGain || 1
     });
   }
 
-  playShieldReady() {
+  playShieldReady(spatial = {}) {
     this.playTone(PENTATONIC[6], {
       type: 'sine',
       attack: 0.004,
       decay: 0.11,
-      volume: 0.095
+      volume: 0.095,
+      pan: spatial.pan || 0
     });
     this.playTone(PENTATONIC[9], {
       type: 'sine',
       delay: 0.045,
       attack: 0.004,
       decay: 0.16,
-      volume: 0.105
+      volume: 0.105,
+      pan: spatial.pan || 0
     });
   }
 
-  playShieldBreak() {
+  playShieldBreak(spatial = {}) {
     this.playTone(PENTATONIC[5], {
       type: 'triangle',
       attack: 0.003,
       decay: 0.2,
       volume: 0.18,
-      endFreq: PENTATONIC[0] * 0.5
+      endFreq: PENTATONIC[0] * 0.5,
+      pan: spatial.pan || 0
     });
     this.playTone(PENTATONIC[7], {
       type: 'sine',
       attack: 0.003,
       decay: 0.14,
       volume: 0.1,
-      endFreq: PENTATONIC[3]
+      endFreq: PENTATONIC[3],
+      pan: spatial.pan || 0
     });
   }
 
-  playNeedleEye() {
+  playNeedleEye(spatial = {}) {
     const chord = [PENTATONIC[5], PENTATONIC[6], PENTATONIC[8], PENTATONIC[9]];
     for (let i = 0; i < chord.length; i++) {
       this.playTone(chord[i], {
@@ -174,26 +234,29 @@ class AudioSynthesizer {
         delay: i * 0.028,
         attack: 0.004,
         decay: 0.24,
-        volume: 0.085
+        volume: 0.088,
+        pan: (spatial.pan || 0) * 0.7
       });
     }
   }
 
-  playPurge() {
+  playPurge(spatial = {}) {
     this.playTone(PENTATONIC[0] * 0.75, {
       type: 'sine',
       attack: 0.01,
       decay: 0.28,
       volume: 0.2,
-      endFreq: 68
+      endFreq: 68,
+      pan: (spatial.pan || 0) * 0.5
     });
     this.playTone(PENTATONIC[4], {
       type: 'sine',
       delay: 0.02,
       attack: 0.006,
       decay: 0.22,
-      volume: 0.08,
-      endFreq: PENTATONIC[7]
+      volume: 0.082,
+      endFreq: PENTATONIC[7],
+      pan: spatial.pan || 0
     });
   }
 

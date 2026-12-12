@@ -12,6 +12,7 @@ export class InputController {
     this.enabled = false;
     this.hasMovedInRound = false;
     this.totalDragDistance = 0;
+    this.yPerspectiveCompensation = 1.04;
 
     this.handlePointerDown = this.handlePointerDown.bind(this);
     this.handlePointerMove = this.handlePointerMove.bind(this);
@@ -34,6 +35,10 @@ export class InputController {
       this.activePointerId = null;
       this.isTouching = false;
     }
+  }
+
+  setPerspectiveCompensation(factor) {
+    this.yPerspectiveCompensation = Math.max(1.0, Math.min(1.18, Number(factor) || 1.0));
   }
 
   reset(x, y) {
@@ -75,7 +80,7 @@ export class InputController {
     e.preventDefault();
 
     const dx = (e.clientX - this.lastPointer.x) * CONFIG.inputSensitivity;
-    const dy = (e.clientY - this.lastPointer.y) * CONFIG.inputSensitivity;
+    const dy = (e.clientY - this.lastPointer.y) * CONFIG.inputSensitivity * this.yPerspectiveCompensation;
 
     this.lastPointer.x = e.clientX;
     this.lastPointer.y = e.clientY;
@@ -104,6 +109,9 @@ export class InputController {
   }
 
   update(dt, player, bounds, pillars = []) {
+    const prevX = player.x;
+    const prevY = player.y;
+
     const minX = bounds.minX + player.r;
     const maxX = Math.max(minX, bounds.maxX - player.r);
     const minY = bounds.minY + player.r;
@@ -116,7 +124,7 @@ export class InputController {
     player.x += (this.target.x - player.x) * smoothFactor;
     player.y += (this.target.y - player.y) * smoothFactor;
 
-    // Выталкивание из круглых колонн-преград (Монолит / Восьмёрка)
+    // Скольжение по касательной вокруг 3D-колонн монолитов
     for (let i = 0; i < pillars.length; i++) {
       const p = pillars[i];
       const dx = player.x - p.x;
@@ -128,11 +136,9 @@ export class InputController {
         const ny = dist > 1e-4 ? dy / dist : 1;
         player.x = p.x + nx * minDist;
         player.y = p.y + ny * minDist;
-        // Мягко корректируем target, чтобы сфера не «прилипала» к колонне
         const tdx = this.target.x - p.x;
         const tdy = this.target.y - p.y;
-        const tDist = Math.hypot(tdx, tdy);
-        if (tDist < minDist) {
+        if (Math.hypot(tdx, tdy) < minDist) {
           this.target.x = player.x;
           this.target.y = player.y;
         }
@@ -141,5 +147,8 @@ export class InputController {
 
     player.x = Math.min(maxX, Math.max(minX, player.x));
     player.y = Math.min(maxY, Math.max(minY, player.y));
+
+    player.dx = player.x - prevX;
+    player.dy = player.y - prevY;
   }
 }

@@ -17,8 +17,8 @@ function createDefaultState() {
     selectedSkin: 'ceramic',
     unlockedSkins: ['ceramic'],
     muted: false,
-    // Новые поля v3.0 (полностью совместимы со старым сейвом v1/v2)
     hintsEnabled: true,
+    camera25d: true,
     onboardingDone: false,
     usedSlowMoEver: false,
     focusReminderShown: false,
@@ -93,6 +93,7 @@ class StorageManager {
       unlockedSkins: Array.from(unlockedSet),
       muted: Boolean(s2.muted ?? s1.muted),
       hintsEnabled: Boolean(s2.hintsEnabled ?? s1.hintsEnabled ?? true),
+      camera25d: Boolean(s2.camera25d ?? s1.camera25d ?? true),
       onboardingDone: Boolean(s1.onboardingDone || s2.onboardingDone),
       usedSlowMoEver: Boolean(s1.usedSlowMoEver || s2.usedSlowMoEver),
       focusReminderShown: Boolean(s1.focusReminderShown || s2.focusReminderShown),
@@ -185,6 +186,11 @@ class StorageManager {
 
   setHintsEnabled(enabled) {
     this.state.hintsEnabled = Boolean(enabled);
+    this.save();
+  }
+
+  setCamera25D(enabled) {
+    this.state.camera25d = Boolean(enabled);
     this.save();
   }
 

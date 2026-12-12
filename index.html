@@ -6,10 +6,10 @@
     name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
   />
-  <meta name="theme-color" content="#111317" />
+  <meta name="theme-color" content="#0d0f13" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Эхо-петля — Echo Loop</title>
+  <title>Эхо-петля 2.5D — Echo Loop</title>
   <link rel="stylesheet" href="./style.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
@@ -20,7 +20,7 @@
     <!-- Игровой HUD -->
     <header id="hud" class="hud hidden" aria-live="polite">
       <div class="hud-left">
-        <span id="hud-mode" class="hud-tag">КЛАССИКА</span>
+        <span id="hud-mode" class="hud-tag">НА РЕКОРД</span>
         <div class="hud-score-wrap">
           <span id="hud-score" class="hud-score">0</span>
           <span id="hud-combo" class="hud-combo">x1</span>
@@ -78,10 +78,13 @@
     <section id="screen-menu" class="screen active">
       <div class="panel menu-panel">
         <div class="top-bar">
-          <span class="version-label">ECHO LOOP // V3.0</span>
+          <span class="version-label">ECHO LOOP // 2.5D</span>
           <div class="top-actions">
-            <button id="btn-hints-menu" class="pill-toggle" type="button" aria-label="Подсказки">
-              ПОДСКАЗКИ: ВКЛ
+            <button id="btn-cam-menu" class="pill-toggle on" type="button" aria-label="Режим камеры">
+              2.5D
+            </button>
+            <button id="btn-hints-menu" class="pill-toggle on" type="button" aria-label="Подсказки">
+              ПОДСК.
             </button>
             <button id="btn-open-guide" class="icon-btn" type="button" aria-label="Справочник механик">
               <span class="question-glyph">?</span>
@@ -103,10 +106,10 @@
         </div>
 
         <div class="hero-block">
-          <canvas id="hero-sphere-canvas" width="96" height="96"></canvas>
+          <canvas id="hero-sphere-canvas" width="112" height="92"></canvas>
           <h1 class="game-title">ЭХО-ПЕТЛЯ</h1>
           <p class="game-subtitle">
-            Собирайте маяки. Каждый пройденный путь становится вашим отражением.
+            Собирайте парящие маяки. Каждый пройденный путь становится вашим отражением.
           </p>
         </div>
 
@@ -129,7 +132,7 @@
           <button id="btn-open-levels" class="btn btn-primary" type="button">
             <div class="btn-col">
               <span>Кампания по уровням</span>
-              <span class="btn-sub">15 тактических глав • постепенное обучение</span>
+              <span class="btn-sub">15 тактических 2.5D-глав • обучение</span>
             </div>
             <span id="menu-total-stars" class="btn-pill-dark">0 ★</span>
           </button>
@@ -171,7 +174,7 @@
           </button>
         </div>
         <p class="pause-note">
-          Хотите за 20 секунд освоить управление, замедление времени и уклонение от эха прямо на арене — или начать сразу?
+          Хотите за 20 секунд освоить управление на 2.5D-столе, замедление времени и уклонение от эха — или начать сразу?
         </p>
         <div class="action-stack">
           <button id="btn-start-tutorial" class="btn btn-primary" type="button">
@@ -200,10 +203,8 @@
           </button>
         </div>
 
-        <!-- Сетка 3x5 -->
         <div id="levels-grid" class="levels-grid"></div>
 
-        <!-- Карточка выбранного уровня с описанием механики и звёзд -->
         <div id="level-detail-card" class="level-detail-card">
           <div class="level-detail-head">
             <span id="lvl-detail-num" class="hud-tag">УРОВЕНЬ 1</span>
@@ -271,8 +272,11 @@
         <div class="modal-header">
           <h2 class="modal-title">ПАУЗА</h2>
           <div class="top-actions">
-            <button id="btn-hints-pause" class="pill-toggle" type="button">
-              ПОДСКАЗКИ: ВКЛ
+            <button id="btn-cam-pause" class="pill-toggle on" type="button">
+              2.5D
+            </button>
+            <button id="btn-hints-pause" class="pill-toggle on" type="button">
+              ПОДСК.
             </button>
             <button id="btn-guide-pause" class="icon-btn" type="button" aria-label="Справочник">
               <span class="question-glyph">?</span>
@@ -289,12 +293,12 @@
       </div>
     </section>
 
-    <!-- Экран завершения раунда / уровня (Game Over & Level Victory) -->
+    <!-- Экран завершения раунда / уровня -->
     <section id="screen-gameover" class="screen">
       <div class="panel gameover-panel">
         <div class="gameover-header">
           <div>
-            <span id="go-mode-label" class="hud-tag">КЛАССИКА</span>
+            <span id="go-mode-label" class="hud-tag">НА РЕКОРД</span>
             <h2 id="go-title" class="gameover-title">ПЕТЛЯ ЗАМКНУЛАСЬ</h2>
           </div>
           <div class="gameover-score-block">

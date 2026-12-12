@@ -13,6 +13,21 @@ export const CONFIG = {
   echoRadiusFactor: 0.80,
   beaconRadiusFactor: 0.84,
 
+  // Параметры 2.5D камеры и объёма
+  camPitchRad: 0.285,         // ~16.3° базовый наклон стола в перспективу
+  camDynamicPitchMax: 0.042,  // Динамический отклик наклона по Y игрока
+  camDynamicRollMax: 0.052,   // Динамический крен стола по X игрока
+  camFocalLength: 1100,       // Фокусное расстояние перспективы (px)
+  camFitScale25D: 0.915,      // Коэффициент вписывания трапеции стола в экран
+  camTransitionSpeed: 7.5,    // Скорость плавного перехода 2.5D <-> 2D
+  boardRimHeight: 11,         // Высота 3D-бортов арены (px)
+  boardSlabThickness: 12,     // Передняя толщина плиты стола (px)
+  subGridDepth: -24,          // Глубина нижнего параллакс-слоя под полом (px)
+  pillarHeight: 34,           // Высота 3D-колонн монолитов (px)
+  beaconHoverBase: 11,        // Базовая высота левитации маяка над полом (px)
+  beaconHoverAmp: 3.2,        // Амплитуда дыхания высоты маяка (px)
+  beaconLightRadiusRatio: 0.52,
+
   // Управление (relative drag)
   inputSensitivity: 1.08,
   inputSmoothing: 28,
@@ -65,8 +80,10 @@ export const CONFIG = {
   needleCooldown: 0.4,
   needleBonusPoints: 5,
 
-  // Тактильный отклик (Game Feel)
+  // Тактильный отклик (Game Feel) и физика прыжка по оси Z
   hitstopDuration: 0.04,
+  playerHopVelocity: 82,
+  playerHopGravity: 420,
 
   // Комбо
   comboWindow: 5.5,
@@ -85,66 +102,83 @@ export const CONFIG = {
 };
 
 export const PALETTE = {
-  bgOuter: '#0e1013',
-  bgArena: '#14171c',
-  arenaBorder: 'rgba(255, 255, 255, 0.08)',
-  arenaCorner: 'rgba(255, 255, 255, 0.22)',
-  arenaCornerSlowMo: 'rgba(44, 229, 216, 0.65)',
-  arenaGrid: 'rgba(255, 255, 255, 0.025)',
+  bgOuter: '#0d0f13',
+  bgArenaTop: '#11141a',
+  bgArenaBottom: '#171b23',
+  wallBack: '#1d222c',
+  wallSide: '#181c24',
+  rimTopLight: '#232833',
+  rimTopDark: '#171a21',
+  slabFrontTop: '#191d25',
+  slabFrontBottom: '#0a0c10',
+  arenaBorder: 'rgba(255, 255, 255, 0.10)',
+  arenaCorner: 'rgba(255, 255, 255, 0.25)',
+  arenaCornerSlowMo: 'rgba(44, 229, 216, 0.72)',
+  arenaGrid: 'rgba(255, 255, 255, 0.028)',
+  subGrid: 'rgba(180, 200, 230, 0.024)',
+  subGridSlowMo: 'rgba(44, 229, 216, 0.055)',
 
   pathNormal: [218, 226, 238],
   pathFast: [255, 176, 58],
   pathSentry: [148, 163, 184],
-  pathCurrent: 'rgba(255, 255, 255, 0.06)',
+  pathCurrent: 'rgba(255, 255, 255, 0.075)',
 
   echoNormal: {
-    highlight: '#596270',
-    mid: '#2c313a',
-    core: '#15181d',
+    highlight: '#5d6776',
+    mid: '#2d333d',
+    core: '#14171c',
     rim: '#a6b4c9',
-    trail: 'rgba(176, 190, 210, 0.42)',
-    specular: 'rgba(255, 255, 255, 0.16)'
+    seam: 'rgba(205, 218, 235, 0.22)',
+    trail: 'rgba(176, 190, 210, 0.44)',
+    specular: 'rgba(255, 255, 255, 0.18)'
   },
 
   echoFast: {
-    highlight: '#6e5840',
-    mid: '#362a1e',
-    core: '#18130e',
+    highlight: '#735b42',
+    mid: '#382b1e',
+    core: '#17120d',
     rim: '#ffb03a',
-    trail: 'rgba(255, 176, 58, 0.50)',
-    specular: 'rgba(255, 214, 153, 0.22)'
+    seam: 'rgba(255, 190, 92, 0.34)',
+    trail: 'rgba(255, 176, 58, 0.52)',
+    specular: 'rgba(255, 214, 153, 0.24)'
   },
 
   echoSentry: {
-    highlight: '#687488',
-    mid: '#29303b',
+    highlight: '#6b788d',
+    mid: '#2a313d',
     core: '#12151a',
     rim: '#7dd3fc',
-    trail: 'rgba(125, 211, 252, 0.42)',
-    specular: 'rgba(255, 255, 255, 0.22)'
+    seam: 'rgba(125, 211, 252, 0.32)',
+    trail: 'rgba(125, 211, 252, 0.44)',
+    specular: 'rgba(255, 255, 255, 0.24)'
   },
 
   pillar: {
-    top: '#242933',
-    mid: '#191d24',
-    core: '#101318',
-    rim: 'rgba(255, 255, 255, 0.16)'
+    topHighlight: '#2c323e',
+    topMid: '#1e222b',
+    topCore: '#14171d',
+    sideLit: '#272d38',
+    sideMid: '#181c23',
+    sideShade: '#0f1217',
+    rim: 'rgba(255, 255, 255, 0.19)'
   },
 
   beaconNormal: {
     highlight: '#ffffff',
-    mid: '#cfd7e3',
+    mid: '#d4dce8',
     core: '#7d8899',
     rim: '#ffffff',
-    ring: 'rgba(235, 241, 248, 0.38)'
+    ring: 'rgba(235, 241, 248, 0.42)',
+    lightRgb: [232, 240, 255]
   },
 
   beaconPurge: {
-    highlight: '#d6fffb',
+    highlight: '#dcfffb',
     mid: '#39cfc3',
     core: '#135e59',
     rim: '#2ce5d8',
-    ring: 'rgba(44, 229, 216, 0.5)'
+    ring: 'rgba(44, 229, 216, 0.55)',
+    lightRgb: [44, 229, 216]
   }
 };
 
@@ -158,7 +192,8 @@ export const SKINS = [
       mid: '#d5d1c8',
       core: '#8c887f',
       rim: '#ffffff',
-      specular: 'rgba(255, 255, 255, 0.25)'
+      seam: 'rgba(95, 90, 82, 0.28)',
+      specular: 'rgba(255, 255, 255, 0.26)'
     },
     isUnlocked: () => true,
     getProgress: () => 'Открыт'
@@ -172,7 +207,8 @@ export const SKINS = [
       mid: '#8e9aa8',
       core: '#3c434d',
       rim: '#d4e6ff',
-      specular: 'rgba(255, 255, 255, 0.42)'
+      seam: 'rgba(225, 238, 255, 0.36)',
+      specular: 'rgba(255, 255, 255, 0.44)'
     },
     isUnlocked: (stats) => Math.max(stats.bestClassic, stats.bestDailyEver) >= 10,
     getProgress: (stats) => `${Math.min(10, Math.max(stats.bestClassic, stats.bestDailyEver))}/10`
@@ -186,7 +222,8 @@ export const SKINS = [
       mid: '#1c1f26',
       core: '#090a0d',
       rim: '#c7d2fe',
-      specular: 'rgba(255, 255, 255, 0.36)'
+      seam: 'rgba(199, 210, 254, 0.36)',
+      specular: 'rgba(255, 255, 255, 0.38)'
     },
     isUnlocked: (stats) => Math.max(stats.bestClassic, stats.bestDailyEver) >= 25,
     getProgress: (stats) => `${Math.min(25, Math.max(stats.bestClassic, stats.bestDailyEver))}/25`
@@ -200,7 +237,8 @@ export const SKINS = [
       mid: '#1f57b8',
       core: '#0c2352',
       rim: '#5ce1ff',
-      specular: 'rgba(255, 255, 255, 0.38)'
+      seam: 'rgba(120, 234, 255, 0.44)',
+      specular: 'rgba(255, 255, 255, 0.40)'
     },
     isUnlocked: (stats) => stats.totalGrazes >= 15,
     getProgress: (stats) => `${Math.min(15, stats.totalGrazes)}/15`
@@ -214,7 +252,8 @@ export const SKINS = [
       mid: '#b81d2a',
       core: '#42070d',
       rim: '#ff9e7d',
-      specular: 'rgba(255, 240, 235, 0.48)'
+      seam: 'rgba(255, 205, 185, 0.40)',
+      specular: 'rgba(255, 240, 235, 0.50)'
     },
     isUnlocked: (stats) => stats.bestDailyEver >= 15,
     getProgress: (stats) => `${Math.min(15, stats.bestDailyEver)}/15`
@@ -228,7 +267,8 @@ export const SKINS = [
       mid: '#79c2be',
       core: '#1d4042',
       rim: '#64ffda',
-      specular: 'rgba(255, 255, 255, 0.52)'
+      seam: 'rgba(255, 255, 255, 0.48)',
+      specular: 'rgba(255, 255, 255, 0.54)'
     },
     isUnlocked: (stats) => {
       const stars = stats.levelStars || {};
@@ -252,32 +292,32 @@ export const SKINS = [
 export const GUIDE_CARDS = [
   {
     id: 'echo',
-    title: 'Эхо и Призрак цели',
-    desc: 'Каждый путь к маяку порождает клона, повторяющего маршрут туда-обратно 4 цикла. Пунктирная точка заранее показывает следующий маяк.',
+    title: '2.5D Арена, Эхо и Призрак цели',
+    desc: 'Каждый путь порождает объёмного клона на 4 цикла. Маяки парят над полом с лучом-проекцией, а пунктир показывает следующую цель.',
     previewType: 'echo'
   },
   {
     id: 'focus',
     title: 'Тактический перехват',
-    desc: 'Отпустите палец от экрана — время замедлится до 25% на 1.1 сек. Идеально, чтобы переставить палец и прочитать окно между клонами.',
+    desc: 'Отпустите палец от экрана — время замедлится до 25% на 1.1 сек, а сфера слегка приподнимется над столом для точного манёвра.',
     previewType: 'focus'
   },
   {
     id: 'graze',
     title: 'Graze и Эхо-щит',
-    desc: 'Проскользните вплотную к клону для бонуса +1 и продления комбо. Каждые 3 Graze заряжают Эхо-щит, поглощающий одно столкновение.',
+    desc: 'Проскользните вплотную к клону для бонуса +1 и продления комбо. Каждые 3 Graze заряжают Эхо-щит, поглощающий удар.',
     previewType: 'graze'
   },
   {
     id: 'purge',
     title: 'Очищающий маяк',
-    desc: 'Бирюзовый маяк удаляет с арены 2 самых старых ваших отражения и мгновенно разгружает пространство.',
+    desc: 'Бирюзовый парящий маяк освещает арену и при сборе стирает 2 самых старых ваших отражения.',
     previewType: 'purge'
   },
   {
     id: 'fast',
-    title: 'Ускоренное эхо и Орбита',
-    desc: 'Янтарные клоны двигаются на 25% быстрее — чертите для них короткие пути у бортов. Дрейфующие маяки плавно скользят по орбите.',
+    title: 'Ускоренное эхо и Монолиты',
+    desc: 'Янтарные клоны двигаются на 25% быстрее. В главах кампании встречаются 3D-колонны, парные маяки и сжимающиеся борта.',
     previewType: 'fast'
   },
   {

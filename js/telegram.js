@@ -15,13 +15,8 @@ class TelegramAdapter {
 
     if (!wa) return;
 
-    try {
-      wa.ready();
-    } catch (_) {}
-
-    try {
-      wa.expand();
-    } catch (_) {}
+    try { wa.ready(); } catch (_) {}
+    try { wa.expand(); } catch (_) {}
 
     try {
       if (typeof wa.disableVerticalSwipes === 'function') {
@@ -40,12 +35,8 @@ class TelegramAdapter {
     } catch (_) {}
 
     try {
-      if (typeof wa.setHeaderColor === 'function') {
-        wa.setHeaderColor('#0e1013');
-      }
-      if (typeof wa.setBackgroundColor === 'function') {
-        wa.setBackgroundColor('#0e1013');
-      }
+      if (typeof wa.setHeaderColor === 'function') wa.setHeaderColor('#0d0f13');
+      if (typeof wa.setBackgroundColor === 'function') wa.setBackgroundColor('#0d0f13');
     } catch (_) {}
 
     this.syncSafeArea();
@@ -214,23 +205,17 @@ class TelegramAdapter {
 
   hapticImpact(style = 'light') {
     if (!this.isTelegram || !this.webapp || !this.webapp.HapticFeedback) return;
-    try {
-      this.webapp.HapticFeedback.impactOccurred(style);
-    } catch (_) {}
+    try { this.webapp.HapticFeedback.impactOccurred(style); } catch (_) {}
   }
 
   hapticNotification(type = 'error') {
     if (!this.isTelegram || !this.webapp || !this.webapp.HapticFeedback) return;
-    try {
-      this.webapp.HapticFeedback.notificationOccurred(type);
-    } catch (_) {}
+    try { this.webapp.HapticFeedback.notificationOccurred(type); } catch (_) {}
   }
 
   hapticSelection() {
     if (!this.isTelegram || !this.webapp || !this.webapp.HapticFeedback) return;
-    try {
-      this.webapp.HapticFeedback.selectionChanged();
-    } catch (_) {}
+    try { this.webapp.HapticFeedback.selectionChanged(); } catch (_) {}
   }
 }
 

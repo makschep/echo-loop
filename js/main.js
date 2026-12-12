@@ -6,7 +6,12 @@ import { storage } from './storage.js';
 import { audio } from './audio.js';
 import { InputController } from './input.js';
 import { GameWorld } from './physics.js';
-import { Renderer, renderGuideCardPreview, renderSkinPreview } from './renderer.js';
+import {
+  Renderer,
+  renderGuideCardPreview,
+  renderHeroDiorama,
+  renderSkinPreview
+} from './renderer.js';
 
 const STATE = {
   MENU: 'MENU',
@@ -39,7 +44,7 @@ function formatStars(count) {
 class EchoLoopApp {
   constructor() {
     this.state = STATE.MENU;
-    this.activeMode = 'classic'; // 'classic' | 'daily' | 'level' | 'tutorial'
+    this.activeMode = 'classic';
     this.activeLevelId = 1;
     this.selectedLevelId = 1;
     this.postTutorialMode = 'classic';
@@ -94,12 +99,10 @@ class EchoLoopApp {
       menuDailyDate: document.getElementById('menu-daily-date'),
       menuSkinCount: document.getElementById('menu-skin-count'),
 
-      // Onboarding Modal
       btnCloseOnboarding: document.getElementById('btn-close-onboarding'),
       btnStartTutorial: document.getElementById('btn-start-tutorial'),
       btnSkipOnboarding: document.getElementById('btn-skip-onboarding'),
 
-      // Levels Screen
       levelsStarsSummary: document.getElementById('levels-stars-summary'),
       levelsGrid: document.getElementById('levels-grid'),
       lvlDetailNum: document.getElementById('lvl-detail-num'),
@@ -112,14 +115,12 @@ class EchoLoopApp {
       btnLaunchLevel: document.getElementById('btn-launch-level'),
       btnCloseLevels: document.getElementById('btn-close-levels'),
 
-      // Guide Screen
       guideCardsList: document.getElementById('guide-cards-list'),
       btnCloseGuide: document.getElementById('btn-close-guide'),
       btnReplayTutorial: document.getElementById('btn-replay-tutorial'),
 
       skinsList: document.getElementById('skins-list'),
 
-      // Game Over / Victory
       goModeLabel: document.getElementById('go-mode-label'),
       goTitle: document.getElementById('go-title'),
       goNewRecord: document.getElementById('go-new-record'),
@@ -133,7 +134,8 @@ class EchoLoopApp {
       goBest: document.getElementById('go-best'),
       goMotivation: document.getElementById('go-motivation'),
 
-      // Buttons
+      btnCamMenu: document.getElementById('btn-cam-menu'),
+      btnCamPause: document.getElementById('btn-cam-pause'),
       btnHintsMenu: document.getElementById('btn-hints-menu'),
       btnHintsPause: document.getElementById('btn-hints-pause'),
       btnOpenGuide: document.getElementById('btn-open-guide'),
@@ -162,12 +164,13 @@ class EchoLoopApp {
 
     this.renderer = new Renderer(this.dom.canvas);
     this.world = new GameWorld({
-      onCollect: ({ score, combo, beacons, isPurge }) =>
-        this.handleCollect(score, combo, beacons, isPurge),
-      onPurge: () => this.handlePurge(),
-      onGraze: ({ score, shieldJustReady }) => this.handleGraze(score, shieldJustReady),
-      onNeedleEye: ({ score }) => this.handleNeedleEye(score),
-      onShieldBreak: () => this.handleShieldBreak(),
+      onCollect: ({ score, combo, beacons, isPurge, x, y }) =>
+        this.handleCollect(score, combo, beacons, isPurge, x, y),
+      onPurge: ({ x, y }) => this.handlePurge(x, y),
+      onGraze: ({ score, shieldJustReady, x, y }) =>
+        this.handleGraze(score, shieldJustReady, x, y),
+      onNeedleEye: ({ score, x, y }) => this.handleNeedleEye(score, x, y),
+      onShieldBreak: ({ x, y }) => this.handleShieldBreak(x, y),
       onPhaseChange: (phaseText) => this.showCallout(phaseText),
       onTutorialStep: () => {
         audio.playTutorialStep();
@@ -189,6 +192,7 @@ class EchoLoopApp {
     tg.init();
     const saved = await storage.load();
     audio.setMuted(saved.muted);
+    this.renderer.setCamera25D(saved.camera25d, true);
     this.selectedLevelId = saved.unlockedLevel || 1;
 
     this.pendingDuel = tg.parseDuelStartParam();
@@ -210,6 +214,7 @@ class EchoLoopApp {
 
     this.bindUI();
     this.refreshMuteIcons();
+    this.refreshCameraButtons();
     this.refreshHintsButtons();
     this.refreshMenuUI();
 
@@ -230,14 +235,13 @@ class EchoLoopApp {
       this.input.shiftTargetProportionally(rect.width / prevW, rect.height / prevH);
     }
 
-    renderSkinPreview(this.dom.heroSphereCanvas, storage.getState().selectedSkin);
+    renderHeroDiorama(this.dom.heroSphereCanvas, storage.getState().selectedSkin, performance.now());
   }
 
   bindUI() {
     const unlockAudioOnce = () => audio.unlock();
     window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
 
-    // Входящая дуэль
     this.dom.btnAcceptDuel.addEventListener('click', () => {
       if (!this.pendingDuel) return;
       audio.playUiTap();
@@ -252,7 +256,6 @@ class EchoLoopApp {
       this.dom.duelInviteBanner.classList.add('hidden');
     });
 
-    // Главное меню
     this.dom.btnOpenLevels.addEventListener('click', () => {
       audio.playUiTap();
       tg.hapticSelection();
@@ -284,7 +287,11 @@ class EchoLoopApp {
       this.refreshMenuUI();
     });
 
-    // Подсказки ВКЛ / ВЫКЛ и Справочник [?]
+    // Переключатель 2.5D / 2D
+    this.dom.btnCamMenu.addEventListener('click', () => this.toggleCamera25D());
+    this.dom.btnCamPause.addEventListener('click', () => this.toggleCamera25D());
+
+    // Подсказки и Справочник [?]
     this.dom.btnHintsMenu.addEventListener('click', () => this.toggleHints());
     this.dom.btnHintsPause.addEventListener('click', () => this.toggleHints());
 
@@ -312,7 +319,6 @@ class EchoLoopApp {
       this.startTutorial();
     });
 
-    // Окно выбора обучения при первом запуске «На рекорд»
     this.dom.btnCloseOnboarding.addEventListener('click', () => {
       audio.playUiTap();
       this.showScreen(this.dom.screenMenu);
@@ -338,7 +344,6 @@ class EchoLoopApp {
       this.launchSelectedEndless(this.postTutorialMode || 'classic');
     });
 
-    // Экран уровней
     this.dom.btnCloseLevels.addEventListener('click', () => {
       audio.playUiTap();
       this.refreshMenuUI();
@@ -353,7 +358,6 @@ class EchoLoopApp {
       this.startLevel(this.selectedLevelId);
     });
 
-    // Звук и Пауза
     this.dom.btnMuteMenu.addEventListener('click', () => this.toggleMute());
     this.dom.btnMutePause.addEventListener('click', () => this.toggleMute());
 
@@ -386,7 +390,6 @@ class EchoLoopApp {
       }
     });
 
-    // Экран завершения (Game Over / Победа в уровне)
     this.dom.btnNextLevel.addEventListener('click', () => {
       audio.playUiTap();
       tg.hapticImpact('medium');
@@ -437,7 +440,6 @@ class EchoLoopApp {
     const data = storage.getState();
     this.postTutorialMode = mode;
 
-    // Если игрок запускает «На рекорд» впервые и ещё не проходил ввод или 1-й уровень — даём выбор
     if (!data.onboardingDone && data.totalGames === 0) {
       this.showScreen(this.dom.screenOnboarding);
       return;
@@ -463,6 +465,25 @@ class EchoLoopApp {
     this.startEndlessGame(mode, duelForMode);
   }
 
+  toggleCamera25D() {
+    const next = !storage.getState().camera25d;
+    storage.setCamera25D(next);
+    this.renderer.setCamera25D(next, false);
+    this.refreshCameraButtons();
+    audio.playUiTap();
+    tg.hapticSelection();
+    this.showToast(next ? 'Перспектива 2.5D включена' : 'Плоский вид 2D включён');
+  }
+
+  refreshCameraButtons() {
+    const is25d = storage.getState().camera25d;
+    const label = is25d ? '2.5D' : '2D';
+    this.dom.btnCamMenu.textContent = label;
+    this.dom.btnCamPause.textContent = label;
+    this.dom.btnCamMenu.classList.toggle('on', is25d);
+    this.dom.btnCamPause.classList.toggle('on', is25d);
+  }
+
   toggleHints() {
     const cur = storage.getState().hintsEnabled;
     const next = !cur;
@@ -482,7 +503,7 @@ class EchoLoopApp {
 
   refreshHintsButtons() {
     const on = storage.getState().hintsEnabled;
-    const label = on ? 'ПОДСКАЗКИ: ВКЛ' : 'ПОДСКАЗКИ: ВЫКЛ';
+    const label = on ? 'ПОДСК.' : 'БЕЗ ПОДСК.';
     this.dom.btnHintsMenu.textContent = label;
     this.dom.btnHintsPause.textContent = label;
     this.dom.btnHintsMenu.classList.toggle('on', on);
@@ -535,10 +556,11 @@ class EchoLoopApp {
     this.dom.menuTotalStars.textContent = `${totalStars} ★`;
     this.dom.menuBestClassic.textContent = String(data.bestClassic);
     this.dom.menuBestDaily.textContent = String(data.bestDaily);
-    this.dom.menuClassicBadge.textContent = data.bestClassic > 0 ? `ЛУЧШИЙ ${data.bestClassic}` : 'СТАРТ →';
+    this.dom.menuClassicBadge.textContent =
+      data.bestClassic > 0 ? `ЛУЧШИЙ ${data.bestClassic}` : 'СТАРТ →';
     this.dom.menuDailyDate.textContent = getTodayUTC();
     this.dom.menuSkinCount.textContent = `${data.unlockedSkins.length} / ${SKINS.length}`;
-    renderSkinPreview(this.dom.heroSphereCanvas, data.selectedSkin);
+    renderHeroDiorama(this.dom.heroSphereCanvas, data.selectedSkin, performance.now());
 
     if (this.pendingDuel) {
       const modeName =
@@ -755,7 +777,7 @@ class EchoLoopApp {
     storage.setOnboardingDone();
     audio.playLevelWin();
     tg.hapticNotification('success');
-    this.showToast('Отлично! Вы готовы к петле');
+    this.showToast('Отлично! Вы готовы к 2.5D-петле');
     this.launchSelectedEndless(this.postTutorialMode || 'classic');
   }
 
@@ -822,7 +844,6 @@ class EchoLoopApp {
       hintsEnabled: data.hintsEnabled
     });
 
-    // Ненавязчивое контекстное напоминание о замедлении времени, если игрок за 3 раунда ни разу не пробовал
     if (
       data.hintsEnabled &&
       data.totalGames >= 2 &&
@@ -935,41 +956,46 @@ class EchoLoopApp {
     }
   }
 
-  handleCollect(score, combo, beacons, isPurge) {
+  getSpatial(x, y) {
+    return audio.spatialFromArena(x, y, this.world.width, this.world.height);
+  }
+
+  handleCollect(score, combo, beacons, isPurge, x, y) {
     if (!isPurge) {
-      audio.playCollect(combo, beacons);
+      audio.playCollect(combo, beacons, this.getSpatial(x, y));
       tg.hapticImpact(combo >= 3 ? 'medium' : 'light');
     }
     this.checkDuelProgress(score);
   }
 
-  handlePurge() {
-    audio.playPurge();
+  handlePurge(x, y) {
+    audio.playPurge(this.getSpatial(x, y));
     tg.hapticImpact('heavy');
   }
 
-  handleGraze(score, shieldJustReady) {
+  handleGraze(score, shieldJustReady, x, y) {
+    const sp = this.getSpatial(x, y);
     if (shieldJustReady) {
-      audio.playShieldReady();
+      audio.playShieldReady(sp);
       tg.hapticImpact('medium');
       this.showCallout('ЭХО-ЩИТ ЗАРЯЖЕН');
     } else {
-      audio.playGraze();
+      audio.playGraze(sp);
       tg.hapticImpact('light');
     }
     this.checkDuelProgress(score);
   }
 
-  handleNeedleEye(score) {
-    audio.playNeedleEye();
+  handleNeedleEye(score, x, y) {
+    audio.playNeedleEye(this.getSpatial(x, y));
     tg.hapticImpact('medium');
     setTimeout(() => tg.hapticImpact('light'), 75);
     this.showCallout('+5 ИГОЛЬНОЕ УШКО');
     this.checkDuelProgress(score);
   }
 
-  handleShieldBreak() {
-    audio.playShieldBreak();
+  handleShieldBreak(x, y) {
+    audio.playShieldBreak(this.getSpatial(x, y));
     tg.hapticImpact('heavy');
     this.showCallout('ЩИТ ПОГЛОТИЛ УДАР');
   }
@@ -1029,7 +1055,6 @@ class EchoLoopApp {
       this.dom.goMotivation.textContent = 'Идеальное мастерство 3★ в финале Абсолютной петли!';
     }
 
-    // Кнопки для победы в уровне
     if (lvl.id < LEVELS.length) {
       this.dom.btnNextLevel.classList.remove('hidden');
       this.dom.btnRestartGo.className = 'btn btn-secondary';
@@ -1101,7 +1126,6 @@ class EchoLoopApp {
     this.dom.btnRestartGo.className = 'btn btn-primary';
     this.dom.btnRestartGo.textContent = 'Заново';
 
-    // Поражение в уровне кампании
     if (summary.mode === 'level') {
       const lvl = getLevelById(summary.levelId);
       const res = storage.recordLevelResult({
@@ -1131,9 +1155,17 @@ class EchoLoopApp {
 
       if (summary.failReason) {
         this.dom.goMotivation.textContent = summary.failReason;
-      } else if (lvl.requireShieldCharged && summary.beacons >= lvl.targetBeacons && summary.shieldsCharged < 1) {
+      } else if (
+        lvl.requireShieldCharged &&
+        summary.beacons >= lvl.targetBeacons &&
+        summary.shieldsCharged < 1
+      ) {
         this.dom.goMotivation.textContent = 'Не хватило заряда Эхо-щита (нужно 3 Graze)';
-      } else if (lvl.requireNeedle && summary.beacons >= lvl.targetBeacons && summary.needleEyes < 1) {
+      } else if (
+        lvl.requireNeedle &&
+        summary.beacons >= lvl.targetBeacons &&
+        summary.needleEyes < 1
+      ) {
         this.dom.goMotivation.textContent = 'Для победы нужно выполнить 1 «Игольное ушко»';
       } else {
         const rem = Math.max(1, lvl.targetBeacons - summary.beacons);
@@ -1147,7 +1179,6 @@ class EchoLoopApp {
       return;
     }
 
-    // Поражение в режимах «На рекорд» / «Вызов дня»
     const result = storage.recordGameResult({
       mode: summary.mode,
       score: summary.score,
@@ -1220,7 +1251,7 @@ class EchoLoopApp {
     const duelUrl = this.buildDuelLink(summary);
     const isReply = Boolean(this.activeDuel && this.activeDuel.beaten);
     const modeLabel =
-      summary.mode === 'daily' ? `в Вызове дня (${summary.dateStr})` : 'в Эхо-петле';
+      summary.mode === 'daily' ? `в Вызове дня (${summary.dateStr})` : 'в Эхо-петле 2.5D';
 
     const text = isReply
       ? `Твой счёт побит! Мой результат ${modeLabel}: ${summary.score}. Попробуй обойти:`
@@ -1265,17 +1296,17 @@ class EchoLoopApp {
       modeTitle = `Уровень ${summary.levelId} «${summary.levelName}» ${summary.won ? formatStars(summary.stars) : ''}`;
     }
 
-    const shareText = `Эхо-петля — ${modeTitle}\nСчёт: ${summary.score} | Маяки: ${summary.beacons} | Graze: ${summary.grazes}\nИграть: ${shareUrl}`;
+    const shareText = `Эхо-петля 2.5D — ${modeTitle}\nСчёт: ${summary.score} | Маяки: ${summary.beacons} | Graze: ${summary.grazes}\nИграть: ${shareUrl}`;
 
     const blob = await this.renderer.generateEchoMapBlob(summary);
     if (blob) {
-      const fileName = `echo-loop-${summary.mode}-${summary.score}.png`;
+      const fileName = `echo-loop-25d-${summary.mode}-${summary.score}.png`;
       const file = new File([blob], fileName, { type: 'image/png' });
 
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
-            title: 'Эхо-петля — Карта эха',
+            title: 'Эхо-петля 2.5D — Карта эха',
             text: shareText,
             files: [file]
           });
@@ -1316,7 +1347,7 @@ class EchoLoopApp {
     this.dom.toast.classList.remove('hidden');
     this.toastTimer = setTimeout(() => {
       this.dom.toast.classList.add('hidden');
-    }, 2400);
+    }, 2300);
   }
 
   updateHUD() {
@@ -1338,7 +1369,6 @@ class EchoLoopApp {
         : 0;
     this.dom.hudComboBar.style.width = `${(comboRatio * 100).toFixed(1)}%`;
 
-    // Щит
     const charge = this.world.hasShield ? CONFIG.shieldGrazesRequired : this.world.shieldCharge;
     this.dom.hudShieldLabel.textContent = this.world.hasShield
       ? 'ЩИТ'
@@ -1349,7 +1379,6 @@ class EchoLoopApp {
       this.dom.hudShieldSegs[i].classList.toggle('filled', i < charge);
     }
 
-    // Центр HUD: прогресс уровня ИЛИ дуэли
     if (this.activeMode === 'level' && this.world.levelConfig) {
       const lvl = this.world.levelConfig;
       const pct = Math.min(100, (this.world.beaconsCollected / Math.max(1, lvl.targetBeacons)) * 100);
@@ -1381,19 +1410,24 @@ class EchoLoopApp {
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
     const dt = Math.min(Math.max(0, rawDt), CONFIG.maxDeltaTime);
+    const skinId = storage.getState().selectedSkin;
 
     if (this.state === STATE.PLAYING) {
       const wantsSlowMo = this.input.isReGripping();
       const bounds = this.world.getActiveBounds();
+      this.input.setPerspectiveCompensation(this.renderer.camera.getInputYCompensation());
       this.input.update(dt, this.world.player, bounds, this.world.pillars);
       this.world.update(dt, wantsSlowMo, this.input.totalDragDistance);
       audio.setSlowMo(this.world.isSlowMo);
       this.updateHUD();
     } else {
       this.world.updateArenaSpring(dt);
+      if (this.dom.screenMenu.classList.contains('active')) {
+        renderHeroDiorama(this.dom.heroSphereCanvas, skinId, now);
+      }
     }
 
-    const skinId = storage.getState().selectedSkin;
+    this.renderer.updateCamera(dt, this.world);
     this.renderer.render(this.world, skinId);
 
     requestAnimationFrame(this.loop);

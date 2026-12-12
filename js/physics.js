@@ -89,6 +89,63 @@ function buildCumulativeDistances(points) {
   };
 }
 
+export function createIdentityMat3() {
+  // Три ортонормированных базисных вектора сферы (e1, e2, e3), слегка наклонённых для красивого старта
+  return [
+    0.866, 0.25, 0.433,
+    -0.5, 0.433, 0.75,
+    0.0, -0.866, 0.5
+  ];
+}
+
+/**
+ * Вращает 3D-матрицу ориентации сферы при качении на вектор (dx, dy) по поверхности стола (z вверх).
+ */
+export function rollSphereMatrix(mat, dx, dy, radius) {
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.04 || radius <= 1) return;
+
+  // При движении (dx, dy) и оси Z вверх ось качения k = z_hat x v_hat = (-dy/dist, dx/dist, 0)
+  const kx = -dy / dist;
+  const ky = dx / dist;
+  const angle = Math.min(0.65, dist / radius);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const omc = 1 - c;
+
+  // Формула Родрига для каждого из 3 базисных векторов сферы (i = 0, 3, 6)
+  for (let i = 0; i < 9; i += 3) {
+    const vx = mat[i];
+    const vy = mat[i + 1];
+    const vz = mat[i + 2];
+
+    const dot = kx * vx + ky * vy;
+    // k x v = (ky * vz, -kx * vz, kx * vy - ky * vx)
+    const cx = ky * vz;
+    const cy = -kx * vz;
+    const cz = kx * vy - ky * vx;
+
+    mat[i] = vx * c + cx * s + kx * dot * omc;
+    mat[i + 1] = vy * c + cy * s + ky * dot * omc;
+    mat[i + 2] = vz * c + cz * s;
+  }
+
+  // Быстрая ортонормализация Грама-Шмидта против накопления погрешности float
+  let l0 = Math.hypot(mat[0], mat[1], mat[2]) || 1;
+  mat[0] /= l0; mat[1] /= l0; mat[2] /= l0;
+
+  const d01 = mat[0] * mat[3] + mat[1] * mat[4] + mat[2] * mat[5];
+  mat[3] -= d01 * mat[0];
+  mat[4] -= d01 * mat[1];
+  mat[5] -= d01 * mat[2];
+  let l1 = Math.hypot(mat[3], mat[4], mat[5]) || 1;
+  mat[3] /= l1; mat[4] /= l1; mat[5] /= l1;
+
+  mat[6] = mat[1] * mat[5] - mat[2] * mat[4];
+  mat[7] = mat[2] * mat[3] - mat[0] * mat[5];
+  mat[8] = mat[0] * mat[4] - mat[1] * mat[3];
+}
+
 export class GameWorld {
   constructor(callbacks = {}) {
     this.callbacks = callbacks;
@@ -99,12 +156,23 @@ export class GameWorld {
     this.echoRadius = 11.2;
     this.beaconRadius = 11.8;
 
-    this.mode = 'classic'; // 'classic' | 'daily' | 'level' | 'tutorial'
+    this.mode = 'classic';
     this.levelConfig = null;
     this.dateStr = getTodayUTC();
     this.rng = createRNG('classic', this.dateStr);
 
-    this.player = { x: 180, y: 280, r: 14 };
+    this.player = {
+      x: 180,
+      y: 280,
+      r: 14,
+      dx: 0,
+      dy: 0,
+      zHop: 0,
+      vzHop: 0,
+      zFloat: 0,
+      rot: createIdentityMat3()
+    };
+
     this.beacons = [];
     this.nextBeacon = null;
     this.echoes = [];
@@ -113,15 +181,10 @@ export class GameWorld {
     this.beaconHistory = [];
     this.rings = [];
 
-    // Динамическое сжатие рамки («Дыхание рамки» / Босс фаза 3)
     this.shrinkRatio = 0;
     this.targetShrinkRatio = 0;
 
-    // Интерактивный 20-сек туториал
-    this.tutorialStep = 0; // 1: сдвинуть, 2: отпустить палец (фокус), 3: собрать маяк и сделать Graze/2-й маяк
-    this.tutorialPrompt = '';
-
-    // Напольные подсказки для уровней/контекста
+    this.tutorialStep = 0;
     this.floorText = '';
     this.floorSubText = '';
     this.floorTextAlpha = 0;
@@ -282,6 +345,12 @@ export class GameWorld {
     this.player.x = this.width * pStart.x;
     this.player.y = this.height * pStart.y;
     this.player.r = this.playerRadius;
+    this.player.dx = 0;
+    this.player.dy = 0;
+    this.player.zHop = 0;
+    this.player.vzHop = 0;
+    this.player.zFloat = 0;
+    this.player.rot = createIdentityMat3();
 
     this.beacons = [];
     this.nextBeacon = null;
@@ -329,7 +398,6 @@ export class GameWorld {
     this.failReason = '';
 
     this.tutorialStep = 0;
-    this.tutorialPrompt = '';
     this.floorText = '';
     this.floorSubText = '';
     this.floorTextAlpha = 0;
@@ -357,9 +425,13 @@ export class GameWorld {
     this.nextBeacon = this.nextSpawnedBeacon(b1.anchorX, b1.anchorY);
   }
 
+  triggerPlayerHop(scale = 1.0) {
+    this.player.vzHop = Math.max(this.player.vzHop, CONFIG.playerHopVelocity * scale);
+  }
+
   setupTutorial() {
     this.tutorialStep = 1;
-    this.floorText = 'ШАГ 1/3 • ДВИЖЕНИЕ';
+    this.floorText = 'ШАГ 1/3 • ДВИЖЕНИЕ В 2.5D';
     this.floorSubText = 'Проведите пальцем в любом месте экрана';
     this.floorTextAlpha = 1;
     this.beacons = [];
@@ -369,22 +441,24 @@ export class GameWorld {
   advanceTutorialStep(step) {
     this.tutorialStep = step;
     if (step === 2) {
-      // Создаём медленного тренировочного часового в центре и просим отпустить палец
-      this.spawnSentry({
-        x1: 0.20,
-        y1: 0.46,
-        x2: 0.80,
-        y2: 0.46,
-        speed: 110,
-        phase: 0
-      }, 901);
+      this.spawnSentry(
+        {
+          x1: 0.20,
+          y1: 0.46,
+          x2: 0.80,
+          y2: 0.46,
+          speed: 110,
+          phase: 0
+        },
+        901
+      );
       this.floorText = 'ШАГ 2/3 • ПЕРЕХВАТ ВРЕМЕНИ';
       this.floorSubText = 'Отпустите палец от экрана, чтобы замедлить эхо до 25%';
       this.floorTextAlpha = 1;
       if (this.callbacks.onTutorialStep) this.callbacks.onTutorialStep(2);
     } else if (step === 3) {
-      this.floorText = 'ШАГ 3/3 • ПЕТЛЯ И МАЯКИ';
-      this.floorSubText = 'Соберите 2 маяка, огибая отражения';
+      this.floorText = 'ШАГ 3/3 • ПЕТЛЯ И ПАРЯЩИЕ МАЯКИ';
+      this.floorSubText = 'Соберите 2 маяка, ориентируясь по кольцам на полу';
       this.floorTextAlpha = 1;
       const b1 = this.nextSpawnedBeacon(this.player.x, this.player.y);
       this.beacons = [b1];
@@ -400,7 +474,6 @@ export class GameWorld {
   }
 
   setupLevelEntities(lvl, hintsEnabled) {
-    // Колонны-монолиты
     if (Array.isArray(lvl.pillars)) {
       for (const p of lvl.pillars) {
         this.pillars.push({
@@ -409,19 +482,18 @@ export class GameWorld {
           rRatio: p.rRatio,
           x: p.x * this.width,
           y: p.y * this.height,
-          r: Math.min(this.width, this.height) * p.rRatio
+          r: Math.min(this.width, this.height) * p.rRatio,
+          h: CONFIG.pillarHeight
         });
       }
     }
 
-    // Вечные часовые
     if (Array.isArray(lvl.sentries)) {
       for (let i = 0; i < lvl.sentries.length; i++) {
         this.spawnSentry(lvl.sentries[i], 800 + i);
       }
     }
 
-    // Цепная реакция: стартуем с полным таймером комбо со старта движения
     if (lvl.chainReaction) {
       this.comboTimer = CONFIG.comboWindow;
     }
@@ -471,6 +543,7 @@ export class GameWorld {
       y: p1.y,
       dirX: dx / d,
       dirY: dy / d,
+      rot: createIdentityMat3(),
       trailDots: [],
       r: this.echoRadius
     };
@@ -649,6 +722,7 @@ export class GameWorld {
       y: rawPoints[0].y,
       dirX: initDirX,
       dirY: initDirY,
+      rot: createIdentityMat3(),
       trailDots: [],
       r: this.echoRadius
     };
@@ -721,7 +795,6 @@ export class GameWorld {
     const pillarClearance = this.beaconRadius * 2.1 + orbitExtra;
     const activeEchoes = this.echoes.filter((e) => e.activationTimer <= 0 && !e.forceFading);
 
-    // Специальные паттерны для обучающих/тактических уровней
     if (this.levelConfig?.crossSpawn) {
       const anchors = [
         { x: 0.22, y: 0.22 },
@@ -759,7 +832,6 @@ export class GameWorld {
         continue;
       }
 
-      // Избегаем наложения на уже стоящие на поле парные маяки
       let tooCloseToExistingBeacon = false;
       for (let b = 0; b < this.beacons.length; b++) {
         if (Math.hypot(cx - this.beacons[b].anchorX, cy - this.beacons[b].anchorY) < minRefDist * 0.85) {
@@ -813,6 +885,7 @@ export class GameWorld {
       anchorY: chosenY,
       x: chosenX + Math.cos(orbitPhase) * orbitRadius,
       y: chosenY + Math.sin(orbitPhase) * orbitRadius,
+      z: CONFIG.beaconHoverBase,
       r: this.beaconRadius,
       index: beaconIndex,
       isPurge,
@@ -884,10 +957,11 @@ export class GameWorld {
     }
   }
 
-  addRing(x, y, startR, endR, duration, color) {
+  addRing(x, y, startR, endR, duration, color, z = 0.8) {
     this.rings.push({
       x,
       y,
+      z,
       startR,
       endR,
       duration,
@@ -916,7 +990,6 @@ export class GameWorld {
     if (!this.levelConfig?.bossPhases) return;
     if (this.beaconsCollected >= 5 && this.bossPhase === 1) {
       this.bossPhase = 2;
-      // В фазе 2 убираем стартовых часовых и включаем парные маяки
       for (const e of this.echoes) {
         if (e.isSentry) {
           e.forceFading = true;
@@ -966,9 +1039,9 @@ export class GameWorld {
       isPurge: collected.isPurge
     });
 
-    // Очищающий маяк удаляет только клоны игрока (часовые остаются)
     const removableClones = this.echoes.filter((e) => !e.isSentry);
     if (collected.isPurge) {
+      this.triggerPlayerHop(1.25);
       if (this.isBreathingArenaActive()) {
         this.targetShrinkRatio = 0;
       }
@@ -982,14 +1055,16 @@ export class GameWorld {
           }
         }
       }
-      this.addRing(collected.x, collected.y, collected.r, this.width * 0.4, 0.44, '#2ce5d8');
+      this.addRing(collected.x, collected.y, collected.r, this.width * 0.42, 0.44, '#2ce5d8', 1.0);
+      this.addRing(collected.x, collected.y, collected.r * 0.8, this.width * 0.26, 0.36, '#ffffff', 9.0);
       this.triggerHitstop(CONFIG.hitstopDuration);
       this.triggerArenaImpulse(collected.x - this.width * 0.5, collected.y - this.height * 0.5, 2.5);
       if (this.callbacks.onPurge) {
-        this.callbacks.onPurge();
+        this.callbacks.onPurge({ x: collected.x, y: collected.y });
       }
     } else {
-      this.addRing(collected.x, collected.y, collected.r, collected.r * 2.8, 0.28, '#e7ebf0');
+      this.triggerPlayerHop(0.75);
+      this.addRing(collected.x, collected.y, collected.r, collected.r * 2.9, 0.28, '#e7ebf0', 0.8);
       if (this.isBreathingArenaActive()) {
         this.targetShrinkRatio = Math.min(0.22, this.targetShrinkRatio + 0.065);
       }
@@ -1012,20 +1087,20 @@ export class GameWorld {
           score: this.score,
           combo: this.combo,
           beacons: this.beaconsCollected,
-          isPurge: collected.isPurge
+          isPurge: collected.isPurge,
+          x: collected.x,
+          y: collected.y
         });
       }
       return;
     }
 
-    // Проверка победы в уровне
     if (this.checkLevelVictory()) {
       return;
     }
 
     this.updateBossPhases();
 
-    // Продвигаем призрак в активный маяк
     const promoted = this.nextBeacon || this.nextSpawnedBeacon(this.player.x, this.player.y);
     this.ensurePromotedBeaconSafe(promoted);
     this.beacons.push(promoted);
@@ -1044,7 +1119,9 @@ export class GameWorld {
         score: this.score,
         combo: this.combo,
         beacons: this.beaconsCollected,
-        isPurge: collected.isPurge
+        isPurge: collected.isPurge,
+        x: collected.x,
+        y: collected.y
       });
     }
   }
@@ -1067,6 +1144,25 @@ export class GameWorld {
     this.timeScale += (targetScale - this.timeScale) * lerp;
   }
 
+  updatePlayer3DState(rawDt, simDt) {
+    // 1. Вращение 3D-матрицы качения сферы по смещению (dx, dy)
+    rollSphereMatrix(this.player.rot, this.player.dx, this.player.dy, this.player.r);
+
+    // 2. Вертикальная физика прыжка (zHop) и левитации в режиме фокуса (zFloat)
+    if (this.player.zHop > 0 || this.player.vzHop > 0) {
+      this.player.zHop += this.player.vzHop * simDt;
+      this.player.vzHop -= CONFIG.playerHopGravity * simDt;
+      if (this.player.zHop <= 0) {
+        this.player.zHop = 0;
+        this.player.vzHop = 0;
+      }
+    }
+
+    const targetFloat = this.isSlowMo ? 3.8 : this.hasShield ? 1.2 : 0;
+    const fLerp = 1 - Math.exp(-12 * rawDt);
+    this.player.zFloat += (targetFloat - this.player.zFloat) * fLerp;
+  }
+
   updateEchoMotionAndTrail(echo) {
     const prevX = echo.x;
     const prevY = echo.y;
@@ -1081,6 +1177,7 @@ export class GameWorld {
     if (moved > 0.15) {
       echo.dirX = dx / moved;
       echo.dirY = dy / moved;
+      rollSphereMatrix(echo.rot, dx, dy, echo.r);
     } else if (echo.totalLength >= 1.5) {
       const lookAhead = sampleArcPingPong(echo, echo.motionElapsed + 0.04);
       const ldx = lookAhead.x - echo.x;
@@ -1098,7 +1195,11 @@ export class GameWorld {
       for (let k = 1; k <= 3; k++) {
         const tBack = Math.max(0, echo.motionElapsed - stepTime * k);
         const tp = sampleArcPingPong(echo, tBack);
-        echo.trailDots.push({ x: tp.x, y: tp.y });
+        echo.trailDots.push({
+          x: tp.x,
+          y: tp.y,
+          z: echo.r * (0.82 - k * 0.18)
+        });
       }
     }
   }
@@ -1116,13 +1217,14 @@ export class GameWorld {
       this.echoes.splice(echoIndex, 1);
     }
 
+    this.triggerPlayerHop(1.15);
     this.triggerHitstop(CONFIG.hitstopDuration);
     this.triggerArenaImpulse(this.player.x - hitX, this.player.y - hitY, 3.0);
-    this.addRing(hitX, hitY, this.echoRadius * 0.8, this.playerRadius * 4.2, 0.34, '#2ce5d8');
-    this.addRing(this.player.x, this.player.y, this.player.r, this.player.r * 2.6, 0.28, '#ffffff');
+    this.addRing(hitX, hitY, this.echoRadius * 0.8, this.playerRadius * 4.2, 0.34, '#2ce5d8', 1.2);
+    this.addRing(this.player.x, this.player.y, this.player.r, this.player.r * 2.6, 0.28, '#ffffff', 7.0);
 
     if (this.callbacks.onShieldBreak) {
-      this.callbacks.onShieldBreak();
+      this.callbacks.onShieldBreak({ x: hitX, y: hitY });
     }
   }
 
@@ -1141,9 +1243,8 @@ export class GameWorld {
 
     const midX = (this.player.x + echo.x) * 0.5;
     const midY = (this.player.y + echo.y) * 0.5;
-    this.addRing(midX, midY, this.player.r * 0.85, this.player.r * 2.4, 0.24, '#8ad8ff');
+    this.addRing(midX, midY, this.player.r * 0.85, this.player.r * 2.4, 0.24, '#8ad8ff', 2.0);
 
-    // Проверка «Игольного ушка»
     if (
       this.lastGrazeEvent &&
       this.lastGrazeEvent.echoId !== echo.id &&
@@ -1162,16 +1263,19 @@ export class GameWorld {
         this.shieldsChargedTotal += 1;
       }
 
+      this.triggerPlayerHop(1.3);
       this.triggerHitstop(CONFIG.hitstopDuration);
       this.triggerArenaImpulse(0, -1, 2.2);
-      this.addRing(this.player.x, this.player.y, this.player.r * 0.9, this.player.r * 3.8, 0.36, '#2ce5d8');
-      this.addRing(this.player.x, this.player.y, this.player.r * 0.6, this.player.r * 2.4, 0.26, '#ffffff');
+      this.addRing(this.player.x, this.player.y, this.player.r * 0.9, this.player.r * 3.9, 0.36, '#2ce5d8', 1.2);
+      this.addRing(this.player.x, this.player.y, this.player.r * 0.6, this.player.r * 2.5, 0.28, '#ffffff', 8.5);
 
       if (this.callbacks.onNeedleEye) {
         this.callbacks.onNeedleEye({
           score: this.score,
           grazes: this.grazes,
-          shieldJustCharged: !wasShielded
+          shieldJustCharged: !wasShielded,
+          x: this.player.x,
+          y: this.player.y
         });
       }
       this.checkLevelVictory();
@@ -1190,7 +1294,8 @@ export class GameWorld {
         this.hasShield = true;
         this.shieldsChargedTotal += 1;
         shieldJustReady = true;
-        this.addRing(this.player.x, this.player.y, this.player.r * 1.9, this.player.r * 1.25, 0.26, '#2ce5d8');
+        this.triggerPlayerHop(0.65);
+        this.addRing(this.player.x, this.player.y, this.player.r * 1.9, this.player.r * 1.25, 0.26, '#2ce5d8', 5.0);
       }
     }
 
@@ -1198,7 +1303,9 @@ export class GameWorld {
       this.callbacks.onGraze({
         score: this.score,
         grazes: this.grazes,
-        shieldJustReady
+        shieldJustReady,
+        x: midX,
+        y: midY
       });
     }
 
@@ -1209,7 +1316,6 @@ export class GameWorld {
     this.updateArenaSpring(rawDt);
     if (this.isOver) return;
 
-    // Плавное дыхание рамки арены
     if (Math.abs(this.shrinkRatio - this.targetShrinkRatio) > 0.0005) {
       const sLerp = 1 - Math.exp(-3.5 * rawDt);
       this.shrinkRatio += (this.targetShrinkRatio - this.shrinkRatio) * sLerp;
@@ -1223,7 +1329,6 @@ export class GameWorld {
 
     this.updateTimeScale(rawDt, wantsSlowMo);
 
-    // Интерактивная логика 20-сек туториала
     if (this.mode === 'tutorial') {
       if (this.tutorialStep === 1 && dragDistance >= 48) {
         this.advanceTutorialStep(2);
@@ -1232,7 +1337,6 @@ export class GameWorld {
       }
     }
 
-    // Постепенное приглушение подсказки на полу после начала активной игры
     if (this.mode !== 'tutorial' && this.floorTextAlpha > 0 && this.beaconsCollected >= 2) {
       this.floorTextAlpha = Math.max(0.28, this.floorTextAlpha - rawDt * 0.4);
     }
@@ -1244,12 +1348,12 @@ export class GameWorld {
 
     const simDt = rawDt * this.timeScale;
     this.roundSimTime += simDt;
+    this.updatePlayer3DState(rawDt, simDt);
 
     if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - simDt);
     }
 
-    // Таймер комбо (и проверка режима «Цепная реакция» на уровне 13)
     if (this.comboTimer > 0) {
       const allowDrain = !this.levelConfig?.chainReaction || dragDistance > 6 || this.beaconsCollected > 0;
       if (allowDrain) {
@@ -1272,10 +1376,10 @@ export class GameWorld {
 
     this.recordPlayerStep(simDt);
 
-    // Обновление и проверка сбора активных маяков
     for (let bIdx = this.beacons.length - 1; bIdx >= 0; bIdx--) {
       const b = this.beacons[bIdx];
       b.pulse += simDt * 3.2;
+      b.z = CONFIG.beaconHoverBase + Math.sin(b.pulse * 0.85) * CONFIG.beaconHoverAmp;
       if (b.isDrifting) {
         b.orbitPhase += simDt * CONFIG.driftOrbitSpeed * b.orbitDir;
         b.x = b.anchorX + Math.cos(b.orbitPhase) * b.orbitRadius;
@@ -1293,7 +1397,6 @@ export class GameWorld {
       }
     }
 
-    // Обновление клонов, затухания, коллизий и Graze
     for (let i = this.echoes.length - 1; i >= 0; i--) {
       const echo = this.echoes[i];
       echo.motionElapsed += simDt;
@@ -1348,9 +1451,8 @@ export class GameWorld {
           continue;
         }
         if (this.mode === 'tutorial') {
-          // В 20-сек туториале нельзя умереть — мягкий толчок и короткая неуязвимость
           this.invulnTimer = 0.8;
-          this.addRing(this.player.x, this.player.y, this.player.r, this.player.r * 2.2, 0.24, '#ffffff');
+          this.addRing(this.player.x, this.player.y, this.player.r, this.player.r * 2.2, 0.24, '#ffffff', 3.0);
           continue;
         }
         if (this.hasShield) {
@@ -1373,7 +1475,6 @@ export class GameWorld {
       }
     }
 
-    // Обновление колец
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const ring = this.rings[i];
       ring.elapsed += simDt;
@@ -1424,6 +1525,7 @@ export class GameWorld {
       arenaWidth: this.width,
       arenaHeight: this.height,
       paths: finalPaths,
+      pillars: this.pillars.map((p) => ({ x: p.x, y: p.y, r: p.r })),
       beaconNodes: [...this.beaconHistory],
       crashPoint: this.isVictory ? null : { x: this.player.x, y: this.player.y }
     };
