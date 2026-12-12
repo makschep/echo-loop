@@ -48,6 +48,7 @@ class EchoLoopApp {
     this.activeMode = 'classic';
     this.activeLevelId = 1;
     this.selectedLevelId = 1;
+    this.selectedStage = 1;
     this.postTutorialMode = 'classic';
     this.guideReturnScreen = null;
     this.currentModalScreen = null;
@@ -107,7 +108,15 @@ class EchoLoopApp {
       btnStartTutorial: document.getElementById('btn-start-tutorial'),
       btnSkipOnboarding: document.getElementById('btn-skip-onboarding'),
 
+      levelsPanel: document.querySelector('#screen-levels .levels-panel'),
       levelsStarsSummary: document.getElementById('levels-stars-summary'),
+      btnStage1: document.getElementById('btn-stage-1'),
+      btnStage2: document.getElementById('btn-stage-2'),
+      btnStage3: document.getElementById('btn-stage-3'),
+      stageTabStars1: document.getElementById('stage-tab-stars-1'),
+      stageTabStars2: document.getElementById('stage-tab-stars-2'),
+      stageTabStars3: document.getElementById('stage-tab-stars-3'),
+      stageBannerTitle: document.getElementById('stage-banner-title'),
       levelsGrid: document.getElementById('levels-grid'),
       lvlDetailNum: document.getElementById('lvl-detail-num'),
       lvlDetailStars: document.getElementById('lvl-detail-stars'),
@@ -179,6 +188,19 @@ class EchoLoopApp {
         this.handleGraze(score, shieldJustReady, x, y),
       onNeedleEye: ({ score, x, y }) => this.handleNeedleEye(score, x, y),
       onShieldBreak: ({ x, y }) => this.handleShieldBreak(x, y),
+      onExternalShift: (dx, dy) => this.input.applyExternalOffset(dx, dy),
+      onBumperHit: ({ x, y }) => {
+        audio.playBumperHit(this.getSpatial(x, y));
+        tg.hapticImpact('medium');
+      },
+      onPortalWarp: ({ toX, toY }) => {
+        this.input.teleportTo(toX, toY);
+        audio.playPortalWarp(this.getSpatial(toX, toY));
+        tg.hapticImpact('medium');
+      },
+      onBeamWarning: ({ x, y }) => {
+        audio.playBeamWarning(this.getSpatial(x, y));
+      },
       onPhaseChange: (phaseText) => this.showCallout(phaseText),
       onTutorialStep: () => {
         audio.playTutorialStep();
@@ -208,6 +230,7 @@ class EchoLoopApp {
     audio.setMuted(saved.muted);
     this.renderer.setCamera25D(saved.camera25d, true);
     this.selectedLevelId = saved.unlockedLevel || 1;
+    this.selectedStage = getLevelById(this.selectedLevelId).stage;
 
     this.pendingDuel = tg.parseDuelStartParam();
 
@@ -432,8 +455,27 @@ class EchoLoopApp {
       audio.playUiTap();
       tg.hapticSelection();
       this.selectedLevelId = storage.getState().unlockedLevel || 1;
+      this.selectedStage = getLevelById(this.selectedLevelId).stage;
       this.openLevelsScreen();
     });
+
+    for (const stId of [1, 2, 3]) {
+      const btn = this.dom[`btnStage${stId}`];
+      btn.addEventListener('click', () => {
+        if (this.selectedStage === stId) return;
+        audio.playUiTap();
+        tg.hapticSelection();
+        this.selectedStage = stId;
+        const data = storage.getState();
+        const firstInStage = (stId - 1) * 10 + 1;
+        const lastInStage = stId * 10;
+        if (this.selectedLevelId < firstInStage || this.selectedLevelId > lastInStage) {
+          const candidate = Math.min(lastInStage, Math.max(firstInStage, data.unlockedLevel || 1));
+          this.selectedLevelId = candidate;
+        }
+        this.openLevelsScreen();
+      });
+    }
 
     this.dom.btnPlayClassic.addEventListener('click', () => {
       audio.playUiTap();
@@ -569,6 +611,7 @@ class EchoLoopApp {
       tg.hapticImpact('medium');
       const nextId = Math.min(LEVELS.length, this.activeLevelId + 1);
       this.selectedLevelId = nextId;
+      this.selectedStage = getLevelById(nextId).stage;
       this.startLevel(nextId);
     });
 
@@ -767,6 +810,16 @@ class EchoLoopApp {
     }
   }
 
+  getStageStars(data, stageId) {
+    const start = (stageId - 1) * 10 + 1;
+    const end = stageId * 10;
+    let sum = 0;
+    for (let i = start; i <= end; i++) {
+      sum += Number(data.levelStars[i]) || 0;
+    }
+    return sum;
+  }
+
   openLevelsScreen() {
     const data = storage.getState();
     const totalStars = storage.getTotalStars();
@@ -774,9 +827,29 @@ class EchoLoopApp {
       cur: totalStars,
       max: LEVELS.length * 3
     });
-    this.dom.levelsGrid.innerHTML = '';
 
-    for (const lvl of LEVELS) {
+    if (!this.selectedStage) {
+      this.selectedStage = getLevelById(this.selectedLevelId).stage;
+    }
+
+    // Обновляем 3 вкладки этапов и мягко переключаем палитру 2.5D-арены на фоне
+    this.renderer.setPreviewStage(this.selectedStage);
+    if (this.dom.levelsPanel) {
+      this.dom.levelsPanel.setAttribute('data-stage', String(this.selectedStage));
+    }
+    this.dom.stageBannerTitle.textContent = t(`stage${this.selectedStage}FullName`);
+
+    for (const stId of [1, 2, 3]) {
+      const stBtn = this.dom[`btnStage${stId}`];
+      const stStarsEl = this.dom[`stageTabStars${stId}`];
+      stBtn.classList.toggle('active', stId === this.selectedStage);
+      stStarsEl.textContent = `${this.getStageStars(data, stId)}/30 ★`;
+    }
+
+    this.dom.levelsGrid.innerHTML = '';
+    const stageLevels = LEVELS.filter((l) => l.stage === this.selectedStage);
+
+    for (const lvl of stageLevels) {
       const stars = Number(data.levelStars[lvl.id]) || 0;
       const unlocked = lvl.id <= data.unlockedLevel;
       const selected = lvl.id === this.selectedLevelId;
@@ -1000,6 +1073,8 @@ class EchoLoopApp {
 
   startLevel(levelId) {
     const lvl = getLevelById(levelId);
+    this.selectedStage = lvl.stage;
+    this.renderer.setPreviewStage(lvl.stage);
     this.activeMode = 'level';
     this.activeLevelId = lvl.id;
     this.activeDuel = null;
@@ -1040,6 +1115,7 @@ class EchoLoopApp {
   }
 
   startEndlessGame(mode, duelInfo = null) {
+    this.renderer.setPreviewStage(1);
     this.activeMode = mode === 'daily' ? 'daily' : 'classic';
     this.activeDuel = duelInfo
       ? {
@@ -1160,6 +1236,7 @@ class EchoLoopApp {
     this.dom.hud.classList.add('hidden');
     this.dom.hudCallout.classList.add('hidden');
     this.dom.touchHint.classList.add('hidden');
+    this.renderer.setPreviewStage(1);
     this.refreshMenuUI();
     this.showScreen(this.dom.screenMenu);
   }
@@ -1244,7 +1321,11 @@ class EchoLoopApp {
         name: lvl.name.toUpperCase()
       });
       this.dom.goTitle.textContent =
-        lvl.id === LEVELS.length ? t('goTitleCampaignWon') : t('goTitleChapterWon');
+        lvl.id === LEVELS.length
+          ? t('goTitleCampaignWon')
+          : lvl.id % 10 === 0
+          ? t('goTitleStageWon')
+          : t('goTitleChapterWon');
       this.dom.goTitle.classList.add('victory');
 
       this.dom.goNewRecord.classList.add('hidden');
@@ -1328,7 +1409,7 @@ class EchoLoopApp {
         this.dom.goUnlockBanner.classList.add('hidden');
       }
 
-      if (lvl.chainReaction && this.world.failReasonKey) {
+      if (this.world.failReasonKey) {
         this.dom.goMotivation.textContent = t(this.world.failReasonKey);
       } else if (
         lvl.requireShieldCharged &&
@@ -1467,7 +1548,15 @@ class EchoLoopApp {
     }
     if (!stateData.unlockedSkins.includes('quartz')) {
       const done = storage.getCompletedLevelsCount();
-      return t('motSkinQuartz', { done });
+      return t('motSkinQuartz', { done: Math.min(10, done) });
+    }
+    if (!stateData.unlockedSkins.includes('bronze')) {
+      const done = storage.getCompletedLevelsCount();
+      return t('motSkinBronze', { done: Math.min(20, done) });
+    }
+    if (!stateData.unlockedSkins.includes('horizon')) {
+      const done = storage.getCompletedLevelsCount();
+      return t('motSkinHorizon', { done: Math.min(30, done) });
     }
 
     return t('motNextMilestone', { target: bestScore + 1 });
@@ -1725,7 +1814,7 @@ class EchoLoopApp {
       const wantsSlowMo = this.input.isReGripping();
       const bounds = this.world.getActiveBounds();
       this.input.setPerspectiveCompensation(this.renderer.camera.getInputYCompensation());
-      this.input.update(dt, this.world.player, bounds, this.world.pillars);
+      this.input.update(dt, this.world.player, bounds, this.world.getCollidablePillars());
       this.world.update(
         dt,
         wantsSlowMo,

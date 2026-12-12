@@ -454,6 +454,57 @@ class AudioSynthesizer {
     }
   }
 
+  playBumperHit(spatial = {}) {
+    this.playTone(PENTATONIC[2], {
+      type: 'triangle',
+      attack: 0.003,
+      decay: 0.11,
+      volume: 0.14,
+      endFreq: PENTATONIC[5],
+      pan: spatial.pan || 0,
+      depthGain: spatial.depthGain || 1
+    });
+    this.playTone(PENTATONIC[6], {
+      type: 'sine',
+      delay: 0.015,
+      attack: 0.003,
+      decay: 0.09,
+      volume: 0.065,
+      pan: spatial.pan || 0
+    });
+  }
+
+  playPortalWarp(spatial = {}) {
+    this.playTone(PENTATONIC[4], {
+      type: 'sine',
+      attack: 0.004,
+      decay: 0.14,
+      volume: 0.11,
+      endFreq: PENTATONIC[8],
+      pan: spatial.pan || 0
+    });
+    this.playTone(PENTATONIC[7], {
+      type: 'triangle',
+      delay: 0.04,
+      attack: 0.004,
+      decay: 0.16,
+      volume: 0.09,
+      endFreq: PENTATONIC[9],
+      pan: -(spatial.pan || 0)
+    });
+  }
+
+  playBeamWarning(spatial = {}) {
+    this.playTone(PENTATONIC[7], {
+      type: 'sine',
+      attack: 0.002,
+      decay: 0.045,
+      volume: 0.048,
+      endFreq: PENTATONIC[6],
+      pan: spatial.pan || 0
+    });
+  }
+
   playTutorialStep() {
     this.playTone(PENTATONIC[5], {
       type: 'sine',

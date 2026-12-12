@@ -1,14 +1,14 @@
 const DICTS = {
   ru: {
-    appTitle: 'Эхо-петля 2.5D — Echo Loop',
+    appTitle: 'Эхо-петля 2.5D — Трилогия',
     heroTitle: 'ЭХО-ПЕТЛЯ',
     heroSubtitle: 'Собирайте парящие маяки. Каждый пройденный путь становится вашим отражением.',
-    statLevels: 'УРОВНИ',
+    statLevels: 'ГЛАВЫ',
     statRecord: 'РЕКОРД',
     statDaily: 'ВЫЗОВ ДНЯ',
 
-    menuCampaignTitle: 'Кампания по уровням',
-    menuCampaignSub: '15 тактических 2.5D-глав • обучение',
+    menuCampaignTitle: 'Кампания • Трилогия',
+    menuCampaignSub: '30 глав • 3 атмосферных 2.5D-этапа',
     menuEndlessTitle: 'На рекорд',
     menuEndlessSub: 'Бесконечная петля',
     menuStartArrow: 'СТАРТ →',
@@ -33,7 +33,13 @@ const DICTS = {
     onboardingStartBtn: 'Быстрый ввод (20 сек)',
     onboardingSkipBtn: 'Сразу в игру',
 
-    levelsModalTitle: 'КАМПАНИЯ • 15 ГЛАВ',
+    levelsModalTitle: 'КАМПАНИЯ • 30 ГЛАВ',
+    stage1Tab: 'I. Монолит',
+    stage2Tab: 'II. Кузня',
+    stage3Tab: 'III. Горизонт',
+    stage1FullName: 'ЭТАП I • ГРАФИТОВЫЙ МОНОЛИТ',
+    stage2FullName: 'ЭТАП II • МЕДНАЯ КУЗНЯ',
+    stage3FullName: 'ЭТАП III • КОБАЛЬТОВЫЙ ГОРИЗОНТ',
     levelsStarsSummary: 'Собрано звёзд: {cur} / {max} ★',
     levelNumOf: 'УРОВЕНЬ {id} ИЗ {max}',
     levelLockedTile: 'ЗАКРЫТ',
@@ -42,14 +48,14 @@ const DICTS = {
     levelLockedBtn: 'Сначала пройдите уровень {prev}',
 
     guideModalTitle: 'МЕХАНИКИ ИГРЫ',
-    guideModalSub: 'Интерактивная памятка всех функций',
+    guideModalSub: 'Интерактивная памятка всех 3 этапов',
     guideReplayBtn: 'Пройти интерактивную тренировку (20 сек)',
 
     skinsModalTitle: 'МАТЕРИАЛЫ СФЕРЫ',
     skinSelected: 'ВЫБРАН',
     skinAvailable: 'ДОСТУПЕН',
     skinOpen: 'Открыт',
-    skinLevelsUnit: '{cur}/15 ур.',
+    skinStageProgress: '{cur}/{max} ур.',
 
     pauseTitle: 'ПАУЗА',
     pauseNoteDefault: 'Траектории зафиксированы. Готовы продолжить цикл?',
@@ -77,7 +83,8 @@ const DICTS = {
     calloutShieldReady: 'ЭХО-ЩИТ ЗАРЯЖЕН',
     calloutNeedleEye: '+5 ИГОЛЬНОЕ УШКО',
     calloutShieldBreak: 'ЩИТ ПОГЛОТИЛ УДАР',
-    calloutPhase2: 'ФАЗА II • ДВОЙНОЙ РЕЗОНАНС',
+    calloutForgePhase2: 'ФАЗА II • СЖАТИЕ КУЗНИ',
+    calloutPhase2: 'ФАЗА II • ГРАВИТАЦИЯ И ЛУЧ',
     calloutPhase3: 'ФАЗА III • СЖАТИЕ И ОРБИТЫ',
 
     tutStep1Title: 'ШАГ 1/3 • ДВИЖЕНИЕ В 2.5D',
@@ -95,7 +102,8 @@ const DICTS = {
     goTitleLoopClosed: 'ПЕТЛЯ ЗАМКНУЛАСЬ',
     goTitleDuelWon: 'ВЫЗОВ ПОБИТ!',
     goTitleChapterWon: 'ГЛАВА ПРОЙДЕНА!',
-    goTitleCampaignWon: 'КАМПАНИЯ ПРОЙДЕНА!',
+    goTitleStageWon: 'ЭТАП ЗАВЕРШЁН!',
+    goTitleCampaignWon: 'ТРИЛОГИЯ ПРОЙДЕНА!',
     goTitleAttemptFailed: 'ПОПЫТКА ПРЕРВАНА',
     goNewRecord: 'НОВЫЙ РЕКОРД',
     goMetricBeacons: 'МАЯКИ',
@@ -117,6 +125,7 @@ const DICTS = {
     motNextLevel: 'Далее — Уровень {id}: «{name}»',
     motPerfectFinal: 'Идеальное мастерство 3★ в финале Абсолютной петли!',
     motChainBroken: 'Комбо-цепь прервалась — не давайте таймеру погаснуть',
+    motBeamHit: 'Контакт с активным импульсным лучом — следите за пунктиром',
     motNeedShield: 'Не хватило заряда Эхо-щита (нужно 3 Graze)',
     motNeedNeedle: 'Для победы нужно выполнить 1 «Игольное ушко»',
     motBeaconsLeft: 'До завершения главы осталось собрать {rem} маяк.',
@@ -126,10 +135,12 @@ const DICTS = {
     motSkinCobalt: 'Ещё {rem} Graze до материала «Анодированный кобальт»',
     motSkinLacquerDaily: 'Ещё {rem} очк. в «Вызове дня» до материала «Красный лак»',
     motSkinObsidian: 'До материала «Обсидиан» — рекорд 25 (ещё {rem} очк.)',
-    motSkinQuartz: 'Кампания: пройдено {done}/15 глав до материала «Кварцевый монолит»',
+    motSkinQuartz: 'Этап I: пройдено {done}/10 глав до «Кварцевого монолита»',
+    motSkinBronze: 'Этап II: пройдено {done}/20 глав до «Литой бронзы»',
+    motSkinHorizon: 'Трилогия: пройдено {done}/30 глав до «Хромового горизонта»',
     motNextMilestone: 'Следующий ориентир: {target} очк.',
 
-    posterTitle: 'ЭХО-ПЕТЛЯ // 2.5D',
+    posterTitle: 'ЭХО-ПЕТЛЯ // V5.0',
     posterEndless: 'НА РЕКОРД • {date}',
     posterDaily: 'ВЫЗОВ ДНЯ • {date}',
     posterLevel: 'УРОВЕНЬ {id}: {name}{stars}',
@@ -156,7 +167,9 @@ const DICTS = {
       obsidian: { name: 'Обсидиан', cond: 'Наберите рекорд 25 в любом режиме' },
       cobalt: { name: 'Анодированный кобальт', cond: 'Выполните 15 опасных сближений (Graze)' },
       lacquer: { name: 'Красный лак', cond: 'Завершите «Вызов дня» со счётом 15+' },
-      quartz: { name: 'Кварцевый монолит', cond: 'Пройдите все 15 уровней кампании' }
+      quartz: { name: 'Кварцевый монолит', cond: 'Пройдите Этап I кампании (уровни 1–10)' },
+      bronze: { name: 'Литая бронза', cond: 'Пройдите Этап II кампании (уровни 1–20)' },
+      horizon: { name: 'Хромовый горизонт', cond: 'Завершите всю Трилогию (все 30 уровней)' }
     },
 
     guide: {
@@ -183,6 +196,18 @@ const DICTS = {
       needle: {
         title: 'Игольное ушко',
         desc: 'Проскок между двумя клонами одновременно даёт +5 очков и мгновенно полностью заряжает Эхо-щит.'
+      },
+      forge: {
+        title: 'Этап II: 3D-Бамперы и Потоки',
+        desc: 'Упругие бронзовые бамперы безопасно отбрасывают сферу от зажима, а ветровые дорожки на полу ускоряют скольжение по потоку.'
+      },
+      gravity: {
+        title: 'Этап III: Гравитация и Порталы',
+        desc: 'Вогнутые колодцы изгибают маршрут для гравитационной пращи. Парные 3D-порталы мгновенно переносят сферу, разрывая линию записи.'
+      },
+      beams: {
+        title: 'Этап III: Импульсные лучи',
+        desc: 'Энергетический луч между двумя пилонами сначала мигает пунктиром 1.0 сек, затем активируется на 1.4 сек. Пересекайте в фазе паузы.'
       }
     },
 
@@ -260,50 +285,170 @@ const DICTS = {
         star3Desc: 'Без потери щита и 3+ Graze'
       },
       10: {
-        name: 'Двойной резонанс',
-        subtitle: 'Два активных маяка одновременно — выбор маршрута за вами',
-        goalText: 'Соберите 10 маяков (выбирая безопасный из пары)',
-        floorHint: 'Берите тот маяк из двух, который не запрёт вас в углу',
+        name: 'Резонанс монолита',
+        subtitle: 'Финал Этапа I: парные маяки, 3D-колонна и верхний часовой',
+        goalText: 'Соберите 11 маяков, выбирая безопасный из пары',
+        floorHint: 'Берите тот маяк из двух, который не запрёт вас за монолитом',
         star2Desc: 'Достичь комбо x4',
         star3Desc: 'Достичь комбо x5 без потери щита'
       },
       11: {
+        name: 'Отскок',
+        subtitle: 'Медная кузня: упругие 3D-бамперы для резкого смещения',
+        goalText: 'Соберите 8 маяков',
+        floorHint: 'Коснитесь бронзового бампера для безопасного упругого рывка',
+        star2Desc: 'Использовать отскок от бампера',
+        star3Desc: '2+ отскока и достичь комбо x3'
+      },
+      12: {
+        name: 'Встречный поток',
+        subtitle: 'Два ветровых коридора ускоряют скольжение вдоль бортов',
+        goalText: 'Соберите 9 маяков',
+        floorHint: 'Используйте попутные дорожки на полу для быстрых переходов',
+        star2Desc: 'Достичь комбо x3',
+        star3Desc: 'Достичь комбо x4 без потери щита'
+      },
+      13: {
         name: 'Дыхание рамки',
-        subtitle: 'Силовые 3D-борта арены сжимаются и расширяются при очистке',
+        subtitle: 'Силовые 3D-борта сжимаются и расширяются при очистке',
         goalText: 'Соберите 10 маяков',
         floorHint: 'Бирюзовый маяк раздвигает силовые борта до полного размера',
         star2Desc: 'Выполнить 3+ Graze',
         star3Desc: 'Без потери щита и комбо x4+'
       },
-      12: {
+      14: {
+        name: 'Сдвиг плит',
+        subtitle: 'Скользящий 3D-монолит движется по центральной рельсе',
+        goalText: 'Соберите 10 маяков',
+        floorHint: 'Обходите движущуюся колонну со стороны свободного хода',
+        star2Desc: 'Достичь комбо x3',
+        star3Desc: 'Без потери щита и 3+ Graze'
+      },
+      15: {
+        name: 'Пинбол-петля',
+        subtitle: 'Треугольник из 3 упругих бамперов и янтарные клоны',
+        goalText: 'Соберите 10 маяков',
+        floorHint: 'Отталкивайтесь от бамперов, чтобы уходить от быстрых эхо',
+        star2Desc: 'Сделать 2+ отскока от бамперов',
+        star3Desc: 'Достичь комбо x4 без потери щита'
+      },
+      16: {
         name: 'Вечное эхо',
-        subtitle: 'Клоны не затухают сами — спасает только Очищающий маяк',
+        subtitle: 'Клоны не затухают сами — помогает поток и очистка',
         goalText: 'Соберите 11 маяков',
         floorHint: 'Эхо живёт вечно • Планируйте путь до бирюзовой очистки',
         star2Desc: 'Финишировать с активным щитом',
         star3Desc: 'Без потери щита и 4+ Graze'
       },
-      13: {
-        name: 'Цепная реакция',
-        subtitle: 'Дуга комбо — ваша жизнь. Погаснет таймер — петля прервётся',
-        goalText: 'Соберите 12 маяков, не дав погаснуть комбо-таймеру',
-        floorHint: 'Таймер комбо = жизнь • Каждый Graze даёт +1.2 сек запаса',
-        star2Desc: 'Удержать комбо x5',
-        star3Desc: 'Выполнить 3+ Graze и без потери щита'
-      },
-      14: {
-        name: 'Восьмёрка',
-        subtitle: 'Две симметричные 3D-колонны и ускоренные отражения',
-        goalText: 'Соберите 12 маяков',
+      17: {
+        name: 'Восьмёрка кузни',
+        subtitle: 'Две 3D-колонны, боковые бамперы и ускоренные клоны',
+        goalText: 'Соберите 11 маяков',
         floorHint: 'Плетите траекторию восьмёркой между двумя колоннами',
         star2Desc: 'Выполнить 3+ Graze',
         star3Desc: 'Выполнить 4+ Graze без потери щита'
       },
-      15: {
+      18: {
+        name: 'Цепная реакция',
+        subtitle: 'Таймер комбо = жизнь. Потоки и парные маяки держат темп',
+        goalText: 'Соберите 12 маяков, не дав погаснуть комбо-дуге',
+        floorHint: 'Дуга комбо = жизнь • Потоки ускоряют, Graze даёт +1.2 сек',
+        star2Desc: 'Удержать комбо x5',
+        star3Desc: 'Выполнить 3+ Graze без потери щита'
+      },
+      19: {
+        name: 'Пресс',
+        subtitle: 'Два скользящих 3D-монолита в противофазе и орбиты',
+        goalText: 'Соберите 12 дрейфующих маяков',
+        floorHint: 'Ныряйте в расходящийся коридор между двумя колоннами',
+        star2Desc: 'Достичь комбо x4',
+        star3Desc: 'Без потери щита и 4+ Graze'
+      },
+      20: {
+        name: 'Сердце кузни',
+        subtitle: 'Босс Этапа II в 2 фазы: Подвижный пресс → Сжатие и пары',
+        goalText: 'Соберите 14 маяков через 2 фазы кузни',
+        floorHint: 'Фаза I: Бамперы + Колонна • Фаза II: Сжатие бортов + Пары',
+        star2Desc: 'Достичь комбо x4 и 3+ Graze',
+        star3Desc: 'Без потери щита и достичь комбо x5'
+      },
+      21: {
+        name: 'Точка притяжения',
+        subtitle: 'Кобальтовый горизонт: гравитационный колодец в центре',
+        goalText: 'Соберите 9 маяков',
+        floorHint: 'Используйте тягу воронки для плавной гравитационной пращи',
+        star2Desc: 'Достичь комбо x3',
+        star3Desc: 'Достичь комбо x4 без потери щита'
+      },
+      22: {
+        name: 'Фазовый переход',
+        subtitle: 'Пара связанных 3D-порталов разрывает запись маршрута',
+        goalText: 'Соберите 10 маяков',
+        floorHint: 'Вход в голубой портал мгновенно переносит в фиолетовый',
+        star2Desc: 'Совершить прыжок через портал',
+        star3Desc: '2+ телепорта и достичь комбо x4'
+      },
+      23: {
+        name: 'Ритм луча',
+        subtitle: 'Импульсный луч между пилонами с честным предупреждением',
+        goalText: 'Соберите 10 маяков',
+        floorHint: 'Пунктир мигает 1 сек перед включением опасного луча',
+        star2Desc: 'Достичь комбо x3',
+        star3Desc: 'Без потери щита и комбо x4+'
+      },
+      24: {
+        name: 'Двойная орбита',
+        subtitle: 'Два гравитационных колодца и дрейфующие маяки',
+        goalText: 'Соберите 11 маяков',
+        floorHint: 'Огибайте воронки по внешнему радиусу для сохранения скорости',
+        star2Desc: 'Достичь комбо x4',
+        star3Desc: 'Без потери щита и 3+ Graze'
+      },
+      25: {
+        name: 'Квантовый срез',
+        subtitle: 'Синхронные ворота часовых и обходная пара порталов',
+        goalText: 'Соберите 10 маяков и выполните 1 «Игольное ушко»',
+        floorHint: 'Проскочите между часовыми и уходите через портал',
+        star2Desc: 'Использовать портал и финишировать со щитом',
+        star3Desc: '2+ «Игольных ушка» или 5+ Graze'
+      },
+      26: {
+        name: 'Сетка импульсов',
+        subtitle: 'Перекрёстные импульсные лучи работают строго в противофазе',
+        goalText: 'Соберите 11 маяков',
+        floorHint: 'Когда горизонтальный луч гаснет — предупреждает вертикальный',
+        star2Desc: 'Достичь комбо x4',
+        star3Desc: 'Без потери щита и 3+ Graze'
+      },
+      27: {
+        name: 'Вихрь и кузня',
+        subtitle: 'Синтез этапов: центральная гравитация и боковые бамперы',
+        goalText: 'Соберите 12 маяков',
+        floorHint: 'Бамперы мгновенно выталкивают сферу из тяги колодца',
+        star2Desc: 'Отскок от бампера и комбо x4',
+        star3Desc: 'Без потери щита и 4+ Graze'
+      },
+      28: {
+        name: 'Горизонт событий',
+        subtitle: 'Вечное эхо и пара порталов — чистые прыжки сквозь поле',
+        goalText: 'Соберите 12 маяков',
+        floorHint: 'Порталы позволяют перепрыгнуть плотную сеть вечных клонов',
+        star2Desc: 'Совершить 2+ прыжка через портал',
+        star3Desc: 'Без потери щита и 4+ Graze'
+      },
+      29: {
+        name: 'Ускорение времени',
+        subtitle: 'Цепная реакция, скользящий монолит и гравитационная линза',
+        goalText: 'Соберите 13 маяков на непрерывном таймере комбо',
+        floorHint: 'Парные маяки и тяга воронки помогают не уронить дугу комбо',
+        star2Desc: 'Удержать комбо x5',
+        star3Desc: 'Без потери щита и 4+ Graze'
+      },
+      30: {
         name: 'Абсолютная петля',
-        subtitle: 'Финал в 3 фазы: Часовые → Парный резонанс → Сжатие и орбиты',
-        goalText: 'Соберите 15 маяков через 3 смены фаз',
-        floorHint: 'Фаза I: Часовые • Фаза II: Пары • Фаза III: Сжатие + Орбиты',
+        subtitle: 'Гранд-финал Трилогии: Порталы → Гравитация и луч → Сжатие',
+        goalText: 'Соберите 15 маяков через 3 финальные фазы',
+        floorHint: 'Фаза I: Порталы • Фаза II: Колодец + Луч • Фаза III: Сжатие',
         star2Desc: 'Достичь комбо x4 и 4+ Graze',
         star3Desc: 'Пройти без потери щита и достичь комбо x5'
       }
@@ -311,15 +456,15 @@ const DICTS = {
   },
 
   en: {
-    appTitle: 'Echo Loop 2.5D',
+    appTitle: 'Echo Loop 2.5D — Trilogy',
     heroTitle: 'ECHO LOOP',
     heroSubtitle: 'Collect floating beacons. Every path you trace becomes your reflection.',
-    statLevels: 'LEVELS',
+    statLevels: 'CHAPTERS',
     statRecord: 'BEST',
     statDaily: 'DAILY',
 
-    menuCampaignTitle: 'Level Campaign',
-    menuCampaignSub: '15 tactical 2.5D chapters • guided progression',
+    menuCampaignTitle: 'Campaign • Trilogy',
+    menuCampaignSub: '30 chapters • 3 atmospheric 2.5D stages',
     menuEndlessTitle: 'Endless Score',
     menuEndlessSub: 'Infinite echo loop',
     menuStartArrow: 'PLAY →',
@@ -344,7 +489,13 @@ const DICTS = {
     onboardingStartBtn: 'Quick Intro (20s)',
     onboardingSkipBtn: 'Play Immediately',
 
-    levelsModalTitle: 'CAMPAIGN • 15 CHAPTERS',
+    levelsModalTitle: 'CAMPAIGN • 30 CHAPTERS',
+    stage1Tab: 'I. Monolith',
+    stage2Tab: 'II. Forge',
+    stage3Tab: 'III. Horizon',
+    stage1FullName: 'STAGE I • GRAPHITE MONOLITH',
+    stage2FullName: 'STAGE II • COPPER FORGE',
+    stage3FullName: 'STAGE III • COBALT HORIZON',
     levelsStarsSummary: 'Stars earned: {cur} / {max} ★',
     levelNumOf: 'LEVEL {id} OF {max}',
     levelLockedTile: 'LOCKED',
@@ -353,14 +504,14 @@ const DICTS = {
     levelLockedBtn: 'Complete Level {prev} first',
 
     guideModalTitle: 'GAME MECHANICS',
-    guideModalSub: 'Visual reference of all abilities',
+    guideModalSub: 'Interactive reference across all 3 stages',
     guideReplayBtn: 'Replay Interactive Intro (20s)',
 
     skinsModalTitle: 'SPHERE MATERIALS',
     skinSelected: 'EQUIPPED',
     skinAvailable: 'UNLOCKED',
     skinOpen: 'Unlocked',
-    skinLevelsUnit: '{cur}/15 lvls',
+    skinStageProgress: '{cur}/{max} lvls',
 
     pauseTitle: 'PAUSED',
     pauseNoteDefault: 'Trajectories locked. Ready to resume the cycle?',
@@ -388,7 +539,8 @@ const DICTS = {
     calloutShieldReady: 'ECHO SHIELD READY',
     calloutNeedleEye: '+5 NEEDLE EYE',
     calloutShieldBreak: 'SHIELD ABSORBED HIT',
-    calloutPhase2: 'PHASE II • TWIN RESONANCE',
+    calloutForgePhase2: 'PHASE II • FORGE COMPRESSION',
+    calloutPhase2: 'PHASE II • GRAVITY & PULSE BEAM',
     calloutPhase3: 'PHASE III • COMPRESSION & ORBITS',
 
     tutStep1Title: 'STEP 1/3 • 2.5D MOVEMENT',
@@ -406,7 +558,8 @@ const DICTS = {
     goTitleLoopClosed: 'LOOP CLOSED',
     goTitleDuelWon: 'CHALLENGE BEATEN!',
     goTitleChapterWon: 'CHAPTER COMPLETE!',
-    goTitleCampaignWon: 'CAMPAIGN COMPLETE!',
+    goTitleStageWon: 'STAGE COMPLETE!',
+    goTitleCampaignWon: 'TRILOGY COMPLETE!',
     goTitleAttemptFailed: 'CYCLE INTERRUPTED',
     goNewRecord: 'NEW BEST',
     goMetricBeacons: 'BEACONS',
@@ -428,6 +581,7 @@ const DICTS = {
     motNextLevel: 'Up next — Level {id}: "{name}"',
     motPerfectFinal: 'Flawless 3★ mastery in the Absolute Loop finale!',
     motChainBroken: 'Combo chain expired — keep the arc timer alive',
+    motBeamHit: 'Hit an active pulse beam — watch for the 1s warning dashes',
     motNeedShield: 'Echo Shield was not charged (need 3 Grazes)',
     motNeedNeedle: 'Perform 1 "Needle Eye" to complete this chapter',
     motBeaconsLeft: '{rem} more beacon(s) needed to clear the chapter.',
@@ -437,10 +591,12 @@ const DICTS = {
     motSkinCobalt: '{rem} more Graze(s) to unlock "Anodized Cobalt"',
     motSkinLacquerDaily: '{rem} more pt(s) in Daily Challenge for "Red Lacquer"',
     motSkinObsidian: 'Reach score 25 to unlock "Obsidian" ({rem} left)',
-    motSkinQuartz: 'Campaign: {done}/15 chapters cleared for "Quartz Monolith"',
+    motSkinQuartz: 'Stage I: {done}/10 chapters cleared for "Quartz Monolith"',
+    motSkinBronze: 'Stage II: {done}/20 chapters cleared for "Cast Bronze"',
+    motSkinHorizon: 'Trilogy: {done}/30 chapters cleared for "Chrome Horizon"',
     motNextMilestone: 'Next target milestone: {target} pts.',
 
-    posterTitle: 'ECHO LOOP // 2.5D',
+    posterTitle: 'ECHO LOOP // V5.0',
     posterEndless: 'ENDLESS • {date}',
     posterDaily: 'DAILY CHALLENGE • {date}',
     posterLevel: 'LEVEL {id}: {name}{stars}',
@@ -467,7 +623,9 @@ const DICTS = {
       obsidian: { name: 'Obsidian', cond: 'Reach score 25 in any mode' },
       cobalt: { name: 'Anodized Cobalt', cond: 'Perform 15 close grazes in total' },
       lacquer: { name: 'Red Lacquer', cond: 'Finish Daily Challenge with score 15+' },
-      quartz: { name: 'Quartz Monolith', cond: 'Complete all 15 campaign chapters' }
+      quartz: { name: 'Quartz Monolith', cond: 'Complete Stage I of Campaign (Levels 1–10)' },
+      bronze: { name: 'Cast Bronze', cond: 'Complete Stage II of Campaign (Levels 1–20)' },
+      horizon: { name: 'Chrome Horizon', cond: 'Complete the entire Trilogy (all 30 Levels)' }
     },
 
     guide: {
@@ -494,6 +652,18 @@ const DICTS = {
       needle: {
         title: 'Needle Eye',
         desc: 'Slipping through the gap between two clones at once grants +5 pts and immediately charges your Echo Shield.'
+      },
+      forge: {
+        title: 'Stage II: 3D Bumpers & Streams',
+        desc: 'Elastic bronze bumpers safely rebound your sphere out of tight corners, while floor wind streams boost your glide speed.'
+      },
+      gravity: {
+        title: 'Stage III: Gravity Wells & Portals',
+        desc: 'Sunken wells curve your path for slingshot turns. Paired 3D portals warp your sphere across the board and cleanly split path recording.'
+      },
+      beams: {
+        title: 'Stage III: Pulse Beams',
+        desc: 'Energy beams between twin pylons blink dashed warnings for 1.0s before firing for 1.4s. Cross safely during the off cycle.'
       }
     },
 
@@ -571,14 +741,30 @@ const DICTS = {
         star3Desc: 'No shield breaks and 3+ Grazes'
       },
       10: {
-        name: 'Twin Resonance',
-        subtitle: 'Two active beacons at once — route choice is yours',
-        goalText: 'Collect 10 beacons (picking the safer twin)',
-        floorHint: 'Pick whichever beacon of the pair keeps your escape open',
+        name: 'Monolith Resonance',
+        subtitle: 'Stage I Finale: twin beacons, 3D column, and top sentry',
+        goalText: 'Collect 11 beacons by picking the safer twin',
+        floorHint: 'Pick whichever twin beacon keeps your lane around the monolith open',
         star2Desc: 'Reach x4 combo',
         star3Desc: 'Reach x5 combo with no shield breaks'
       },
       11: {
+        name: 'Rebound',
+        subtitle: 'Copper Forge: elastic 3D bumpers for instant repositioning',
+        goalText: 'Collect 8 beacons',
+        floorHint: 'Tap a bronze bumper for a safe elastic bounce',
+        star2Desc: 'Bounce off a bumper',
+        star3Desc: '2+ bumper bounces and reach x3 combo'
+      },
+      12: {
+        name: 'Counterstream',
+        subtitle: 'Opposing wind corridors boost gliding along the rims',
+        goalText: 'Collect 9 beacons',
+        floorHint: 'Ride the floor chevron streams for rapid lane transitions',
+        star2Desc: 'Reach x3 combo',
+        star3Desc: 'Reach x4 combo with no shield breaks'
+      },
+      13: {
         name: 'Breathing Frame',
         subtitle: '3D energy rails compress and expand upon purge',
         goalText: 'Collect 10 beacons',
@@ -586,35 +772,139 @@ const DICTS = {
         star2Desc: 'Perform 3+ Grazes',
         star3Desc: 'No shield breaks and x4+ combo'
       },
-      12: {
+      14: {
+        name: 'Plate Shift',
+        subtitle: 'A sliding 3D monolith glides along a central floor rail',
+        goalText: 'Collect 10 beacons',
+        floorHint: 'Pass behind the moving column as it opens the corridor',
+        star2Desc: 'Reach x3 combo',
+        star3Desc: 'No shield breaks and 3+ Grazes'
+      },
+      15: {
+        name: 'Pinball Loop',
+        subtitle: 'Triangle of 3 elastic bumpers with accelerated amber clones',
+        goalText: 'Collect 10 beacons',
+        floorHint: 'Use bumper rebounds to dodge fast amber reflections',
+        star2Desc: 'Perform 2+ bumper bounces',
+        star3Desc: 'Reach x4 combo with no shield breaks'
+      },
+      16: {
         name: 'Eternal Echo',
-        subtitle: 'Clones never fade on their own — only Purge clears space',
+        subtitle: 'Clones never fade on their own — ride the stream to purge',
         goalText: 'Collect 11 beacons',
         floorHint: 'Echoes last forever • Route carefully until cyan purge',
         star2Desc: 'Finish with an active shield',
         star3Desc: 'No shield breaks and 4+ Grazes'
       },
-      13: {
-        name: 'Chain Reaction',
-        subtitle: 'Combo arc is your lifeline. Let it expire and the loop ends',
-        goalText: 'Collect 12 beacons without letting the combo arc expire',
-        floorHint: 'Combo arc = life • Every Graze grants +1.2s reserve',
-        star2Desc: 'Reach x5 combo',
-        star3Desc: 'Perform 3+ Grazes with no shield breaks'
-      },
-      14: {
-        name: 'Figure Eight',
-        subtitle: 'Twin symmetric 3D columns and accelerated reflections',
-        goalText: 'Collect 12 beacons',
-        floorHint: 'Weave figure-eight paths around the twin 3D columns',
+      17: {
+        name: 'Forge Eight',
+        subtitle: 'Twin 3D columns, side bumpers, and accelerated clones',
+        goalText: 'Collect 11 beacons',
+        floorHint: 'Weave figure-eight paths between the twin columns',
         star2Desc: 'Perform 3+ Grazes',
         star3Desc: 'Perform 4+ Grazes with no shield breaks'
       },
-      15: {
+      18: {
+        name: 'Chain Reaction',
+        subtitle: 'Combo arc = lifeline. Boost streams and twins keep the pace',
+        goalText: 'Collect 12 beacons without letting the combo arc expire',
+        floorHint: 'Combo arc = life • Streams speed you up, Graze adds +1.2s',
+        star2Desc: 'Reach x5 combo',
+        star3Desc: 'Perform 3+ Grazes with no shield breaks'
+      },
+      19: {
+        name: 'The Press',
+        subtitle: 'Two counter-sliding 3D monoliths and orbiting beacons',
+        goalText: 'Collect 12 drifting beacons',
+        floorHint: 'Dive through the widening gap between the two sliding columns',
+        star2Desc: 'Reach x4 combo',
+        star3Desc: 'No shield breaks and 4+ Grazes'
+      },
+      20: {
+        name: 'Heart of the Forge',
+        subtitle: 'Stage II Boss in 2 phases: Sliding Press → Compression & Twins',
+        goalText: 'Collect 14 beacons across 2 forge phases',
+        floorHint: 'Phase I: Bumpers + Press • Phase II: Rail Compression + Twins',
+        star2Desc: 'Reach x4 combo and 3+ Grazes',
+        star3Desc: 'Clear with no shield breaks and reach x5 combo'
+      },
+      21: {
+        name: 'Point of Attraction',
+        subtitle: 'Cobalt Horizon: a sunken gravity well curves the center',
+        goalText: 'Collect 9 beacons',
+        floorHint: 'Use the well pull for smooth gravitational slingshot turns',
+        star2Desc: 'Reach x3 combo',
+        star3Desc: 'Reach x4 combo with no shield breaks'
+      },
+      22: {
+        name: 'Phase Shift',
+        subtitle: 'Paired 3D portals warp your sphere and split path recording',
+        goalText: 'Collect 10 beacons',
+        floorHint: 'Entering the cyan portal warps you straight out of violet',
+        star2Desc: 'Warp through a portal',
+        star3Desc: '2+ portal warps and reach x4 combo'
+      },
+      23: {
+        name: 'Beam Rhythm',
+        subtitle: 'A pulse beam fires between twin pylons after a clear warning',
+        goalText: 'Collect 10 beacons',
+        floorHint: 'Dashed line blinks for 1.0s before the beam activates',
+        star2Desc: 'Reach x3 combo',
+        star3Desc: 'No shield breaks and x4+ combo'
+      },
+      24: {
+        name: 'Binary Orbit',
+        subtitle: 'Twin gravity wells and drifting orbital beacons',
+        goalText: 'Collect 11 beacons',
+        floorHint: 'Skirt the outer rim of both wells to maintain momentum',
+        star2Desc: 'Reach x4 combo',
+        star3Desc: 'No shield breaks and 3+ Grazes'
+      },
+      25: {
+        name: 'Quantum Cut',
+        subtitle: 'Synchronized sentry gate paired with a bypass portal',
+        goalText: 'Collect 10 beacons and pull off 1 "Needle Eye"',
+        floorHint: 'Thread the central sentry gate and escape via portal',
+        star2Desc: 'Use a portal and finish with an active shield',
+        star3Desc: 'Perform 2+ "Needle Eyes" or 5+ Grazes'
+      },
+      26: {
+        name: 'Pulse Grid',
+        subtitle: 'Intersecting horizontal and vertical beams fire out of phase',
+        goalText: 'Collect 11 beacons',
+        floorHint: 'As one beam shuts down, the perpendicular beam begins warning',
+        star2Desc: 'Reach x4 combo',
+        star3Desc: 'No shield breaks and 3+ Grazes'
+      },
+      27: {
+        name: 'Vortex & Forge',
+        subtitle: 'Stage fusion: central gravity well flanked by elastic bumpers',
+        goalText: 'Collect 12 beacons',
+        floorHint: 'Side bumpers kick your sphere cleanly out of gravity pull',
+        star2Desc: 'Bumper bounce and reach x4 combo',
+        star3Desc: 'No shield breaks and 4+ Grazes'
+      },
+      28: {
+        name: 'Event Horizon',
+        subtitle: 'Eternal echoes and paired portals — warp across the web',
+        goalText: 'Collect 12 beacons',
+        floorHint: 'Use portals to leapfrog dense webs of eternal reflections',
+        star2Desc: 'Warp 2+ times through portals',
+        star3Desc: 'No shield breaks and 4+ Grazes'
+      },
+      29: {
+        name: 'Time Dilation',
+        subtitle: 'Chain Reaction, sliding monolith, and gravitational lens',
+        goalText: 'Collect 13 beacons on a continuous combo timer',
+        floorHint: 'Twin beacons and gravity slingshots keep your combo arc alive',
+        star2Desc: 'Reach x5 combo',
+        star3Desc: 'No shield breaks and 4+ Grazes'
+      },
+      30: {
         name: 'Absolute Loop',
-        subtitle: '3-phase finale: Sentries → Twin Resonance → Compression & Orbits',
-        goalText: 'Collect 15 beacons across 3 shifting phases',
-        floorHint: 'Phase I: Sentries • Phase II: Twins • Phase III: Rails + Orbits',
+        subtitle: 'Trilogy Grand Finale: Portals → Gravity & Beam → Compression',
+        goalText: 'Collect 15 beacons across 3 shifting finale phases',
+        floorHint: 'Phase I: Portals • Phase II: Well + Beam • Phase III: Rails',
         star2Desc: 'Reach x4 combo and 4+ Grazes',
         star3Desc: 'Clear with no shield breaks and reach x5 combo'
       }

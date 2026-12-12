@@ -241,6 +241,13 @@ export class GameWorld {
     this.nextBeacon = null;
     this.echoes = [];
     this.pillars = [];
+    this.movingPillars = [];
+    this.allCollidablePillars = [];
+    this.bumpers = [];
+    this.streams = [];
+    this.wells = [];
+    this.portals = [];
+    this.pulseBeams = [];
     this.allRoundPaths = [];
     this.beaconHistory = [];
     this.rings = [];
@@ -291,6 +298,8 @@ export class GameWorld {
     this.shieldsChargedTotal = 0;
     this.shieldsBrokenTotal = 0;
     this.needleEyesTotal = 0;
+    this.bumperHitsTotal = 0;
+    this.portalWarpsTotal = 0;
     this.invulnTimer = 0;
 
     this.roundSimTime = 0;
@@ -357,10 +366,51 @@ export class GameWorld {
       for (const b of this.beacons) scaleBeacon(b);
       scaleBeacon(this.nextBeacon);
 
+      const minDim = Math.min(newW, newH);
       for (const p of this.pillars) {
         p.x = p.nx * newW;
         p.y = p.ny * newH;
-        p.r = Math.min(newW, newH) * p.rRatio;
+        p.r = minDim * p.rRatio;
+      }
+      for (const mp of this.movingPillars) {
+        mp.x1 = mp.nx1 * newW;
+        mp.y1 = mp.ny1 * newH;
+        mp.x2 = mp.nx2 * newW;
+        mp.y2 = mp.ny2 * newH;
+        mp.r = minDim * mp.rRatio;
+        const s = 0.5 - 0.5 * Math.cos(mp.t + mp.phase * Math.PI * 2);
+        mp.x = mp.x1 + (mp.x2 - mp.x1) * s;
+        mp.y = mp.y1 + (mp.y2 - mp.y1) * s;
+      }
+      for (const b of this.bumpers) {
+        b.x = b.nx * newW;
+        b.y = b.ny * newH;
+        b.r = minDim * b.rRatio;
+      }
+      for (const st of this.streams) {
+        st.x = st.nx * newW;
+        st.y = st.ny * newH;
+        st.w = st.nw * newW;
+        st.h = st.nh * newH;
+      }
+      for (const w of this.wells) {
+        w.x = w.nx * newW;
+        w.y = w.ny * newH;
+        w.radius = minDim * w.rRatio;
+        w.coreR = Math.max(10, minDim * 0.036);
+      }
+      for (const port of this.portals) {
+        port.ax = port.nax * newW;
+        port.ay = port.nay * newH;
+        port.bx = port.nbx * newW;
+        port.by = port.nby * newH;
+        port.r = minDim * CONFIG.portalRadiusRatio;
+      }
+      for (const bm of this.pulseBeams) {
+        bm.x1 = bm.nx1 * newW;
+        bm.y1 = bm.ny1 * newH;
+        bm.x2 = bm.nx2 * newW;
+        bm.y2 = bm.ny2 * newH;
       }
 
       for (const pt of this.currentPath) {
@@ -481,6 +531,13 @@ export class GameWorld {
     this.nextBeacon = null;
     this.echoes = [];
     this.pillars = [];
+    this.movingPillars = [];
+    this.allCollidablePillars = [];
+    this.bumpers = [];
+    this.streams = [];
+    this.wells = [];
+    this.portals = [];
+    this.pulseBeams = [];
     this.allRoundPaths = [];
     this.beaconHistory = [];
     this.rings = [];
@@ -510,6 +567,8 @@ export class GameWorld {
     this.shieldsChargedTotal = 0;
     this.shieldsBrokenTotal = 0;
     this.needleEyesTotal = 0;
+    this.bumperHitsTotal = 0;
+    this.portalWarpsTotal = 0;
     this.invulnTimer = 0;
 
     this.roundSimTime = 0;
@@ -682,19 +741,93 @@ export class GameWorld {
     }
   }
 
+  getCollidablePillars() {
+    this.allCollidablePillars.length = 0;
+    for (let i = 0; i < this.pillars.length; i++) this.allCollidablePillars.push(this.pillars[i]);
+    for (let i = 0; i < this.movingPillars.length; i++) this.allCollidablePillars.push(this.movingPillars[i]);
+    for (let i = 0; i < this.wells.length; i++) {
+      const w = this.wells[i];
+      this.allCollidablePillars.push({ x: w.x, y: w.y, r: w.coreR });
+    }
+    return this.allCollidablePillars;
+  }
+
   setupLevelEntities(lvl, hintsEnabled) {
+    const minDim = Math.min(this.width, this.height);
+
     if (Array.isArray(lvl.pillars)) {
       for (const p of lvl.pillars) {
         this.pillars.push({
-          nx: p.x,
-          ny: p.y,
-          rRatio: p.rRatio,
-          x: p.x * this.width,
-          y: p.y * this.height,
-          r: Math.min(this.width, this.height) * p.rRatio,
-          h: CONFIG.pillarHeight
+          nx: p.x, ny: p.y, rRatio: p.rRatio,
+          x: p.x * this.width, y: p.y * this.height,
+          r: minDim * p.rRatio, h: CONFIG.pillarHeight
         });
       }
+    }
+
+    if (Array.isArray(lvl.movingPillars)) {
+      for (const mp of lvl.movingPillars) {
+        const x1 = mp.x1 * this.width, y1 = mp.y1 * this.height;
+        const x2 = mp.x2 * this.width, y2 = mp.y2 * this.height;
+        const phase = mp.phase || 0;
+        const s = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+        this.movingPillars.push({
+          nx1: mp.x1, ny1: mp.y1, nx2: mp.x2, ny2: mp.y2,
+          x1, y1, x2, y2,
+          rRatio: mp.rRatio || 0.098,
+          r: minDim * (mp.rRatio || 0.098),
+          h: CONFIG.pillarHeight,
+          speed: mp.speed || 1.0,
+          phase, t: 0,
+          x: x1 + (x2 - x1) * s, y: y1 + (y2 - y1) * s
+        });
+      }
+    }
+
+    if (Array.isArray(lvl.bumpers)) {
+      for (const b of lvl.bumpers) {
+        const rRatio = b.rRatio || CONFIG.bumperRadiusRatio;
+        this.bumpers.push({
+          nx: b.x, ny: b.y, rRatio,
+          x: b.x * this.width, y: b.y * this.height,
+          r: minDim * rRatio, h: CONFIG.bumperHeight,
+          pulse: 0, hitAnim: 0, cooldown: 0
+        });
+      }
+    }
+
+    if (Array.isArray(lvl.streams)) {
+      for (const st of lvl.streams) {
+        const len = Math.hypot(st.dirX || 0, st.dirY || 0) || 1;
+        this.streams.push({
+          nx: st.x, ny: st.y, nw: st.w, nh: st.h,
+          x: st.x * this.width, y: st.y * this.height,
+          w: st.w * this.width, h: st.h * this.height,
+          dirX: (st.dirX || 0) / len, dirY: (st.dirY || 0) / len,
+          speed: st.speed || CONFIG.streamDefaultSpeed,
+          flowOffset: 0
+        });
+      }
+    }
+
+    if (Array.isArray(lvl.wells)) {
+      for (const w of lvl.wells) this.spawnWell(w);
+    }
+
+    if (Array.isArray(lvl.portals)) {
+      for (const port of lvl.portals) {
+        this.portals.push({
+          nax: port.ax, nay: port.ay, nbx: port.bx, nby: port.by,
+          ax: port.ax * this.width, ay: port.ay * this.height,
+          bx: port.bx * this.width, by: port.by * this.height,
+          r: minDim * CONFIG.portalRadiusRatio,
+          cooldown: 0, pulse: 0
+        });
+      }
+    }
+
+    if (Array.isArray(lvl.pulseBeams)) {
+      for (const bm of lvl.pulseBeams) this.spawnPulseBeam(bm);
     }
 
     if (Array.isArray(lvl.sentries)) {
@@ -767,9 +900,36 @@ export class GameWorld {
     this.echoes.push(echo);
   }
 
+  spawnWell(w) {
+    const minDim = Math.min(this.width, this.height);
+    const rRatio = w.rRatio || 0.25;
+    this.wells.push({
+      nx: w.x, ny: w.y, rRatio,
+      x: w.x * this.width, y: w.y * this.height,
+      radius: minDim * rRatio,
+      coreR: Math.max(10, minDim * 0.036),
+      strength: w.strength || CONFIG.wellDefaultStrength,
+      phase: 0
+    });
+  }
+
+  spawnPulseBeam(bm) {
+    this.pulseBeams.push({
+      nx1: bm.x1, ny1: bm.y1, nx2: bm.x2, ny2: bm.y2,
+      x1: bm.x1 * this.width, y1: bm.y1 * this.height,
+      x2: bm.x2 * this.width, y2: bm.y2 * this.height,
+      offDur: bm.offDur || CONFIG.beamOffDuration,
+      warnDur: bm.warnDur || CONFIG.beamWarnDuration,
+      onDur: bm.onDur || CONFIG.beamActiveDuration,
+      phase: bm.phase || 0,
+      state: 'off', stateProgress: 0, warnedCycle: -1
+    });
+  }
+
   isTwinBeaconsActive() {
     if (!this.levelConfig) return false;
     if (this.levelConfig.twinBeacons) return true;
+    if (this.levelConfig.forgeBossPhases && this.bossPhase === 2) return true;
     if (this.levelConfig.bossPhases && this.bossPhase === 2) return true;
     return false;
   }
@@ -777,6 +937,7 @@ export class GameWorld {
   isBreathingArenaActive() {
     if (!this.levelConfig) return false;
     if (this.levelConfig.breathingArena) return true;
+    if (this.levelConfig.forgeBossPhases && this.bossPhase === 2) return true;
     if (this.levelConfig.bossPhases && this.bossPhase === 3) return true;
     return false;
   }
@@ -890,8 +1051,9 @@ export class GameWorld {
 
     const { cumDist, totalLength } = buildCumulativeDistances(rawPoints);
 
-    const fastStart = this.levelConfig?.fastStart ?? CONFIG.fastEchoStartBeacon;
-    const fastInterval = this.levelConfig?.fastInterval ?? CONFIG.fastEchoInterval;
+    const isFinaleP3 = Boolean(this.levelConfig?.bossPhases && this.bossPhase === 3);
+    const fastStart = isFinaleP3 ? 11 : (this.levelConfig?.fastStart ?? CONFIG.fastEchoStartBeacon);
+    const fastInterval = isFinaleP3 ? 2 : (this.levelConfig?.fastInterval ?? CONFIG.fastEchoInterval);
     const isFast = beaconIndex >= fastStart && beaconIndex % fastInterval === 0;
 
     const baseSpeed = this.computeCloneBaseSpeed(beaconIndex);
@@ -969,12 +1131,42 @@ export class GameWorld {
     }
   }
 
+  pointToSegmentDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-5) return Math.hypot(px - x1, py - y1);
+    let u = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    return Math.hypot(px - (x1 + u * dx), py - (y1 + u * dy));
+  }
+
   isInsideAnyPillar(x, y, clearance) {
     for (let i = 0; i < this.pillars.length; i++) {
       const p = this.pillars[i];
-      if (Math.hypot(x - p.x, y - p.y) < p.r + clearance) {
-        return true;
-      }
+      if (Math.hypot(x - p.x, y - p.y) < p.r + clearance) return true;
+    }
+    for (let i = 0; i < this.movingPillars.length; i++) {
+      const mp = this.movingPillars[i];
+      if (this.pointToSegmentDist(x, y, mp.x1, mp.y1, mp.x2, mp.y2) < mp.r + clearance) return true;
+    }
+    for (let i = 0; i < this.bumpers.length; i++) {
+      const b = this.bumpers[i];
+      if (Math.hypot(x - b.x, y - b.y) < b.r + clearance) return true;
+    }
+    for (let i = 0; i < this.wells.length; i++) {
+      const w = this.wells[i];
+      if (Math.hypot(x - w.x, y - w.y) < w.coreR * 2.1 + clearance) return true;
+    }
+    for (let i = 0; i < this.portals.length; i++) {
+      const port = this.portals[i];
+      if (Math.hypot(x - port.ax, y - port.ay) < port.r * 1.7 + clearance) return true;
+      if (Math.hypot(x - port.bx, y - port.by) < port.r * 1.7 + clearance) return true;
+    }
+    for (let i = 0; i < this.pulseBeams.length; i++) {
+      const bm = this.pulseBeams[i];
+      if (Math.hypot(x - bm.x1, y - bm.y1) < 16 + clearance) return true;
+      if (Math.hypot(x - bm.x2, y - bm.y2) < 16 + clearance) return true;
     }
     return false;
   }
@@ -1220,6 +1412,22 @@ export class GameWorld {
   }
 
   updateBossPhases() {
+    if (this.levelConfig?.forgeBossPhases) {
+      if (this.beaconsCollected >= 7 && this.bossPhase === 1) {
+        this.bossPhase = 2;
+        this.movingPillars.length = 0;
+        this.targetShrinkRatio = 0.15;
+        if (this.beacons.length < 2) {
+          const extra = this.nextSpawnedBeacon(this.player.x, this.player.y);
+          this.beacons.push(extra);
+        }
+        if (this.callbacks.onPhaseChange) {
+          this.callbacks.onPhaseChange(t('calloutForgePhase2'));
+        }
+      }
+      return;
+    }
+
     if (!this.levelConfig?.bossPhases) return;
     if (this.beaconsCollected >= 5 && this.bossPhase === 1) {
       this.bossPhase = 2;
@@ -1229,6 +1437,12 @@ export class GameWorld {
           e.forceFadeTimer = 0.7;
         }
       }
+      this.portals.length = 0;
+      this.spawnWell({ x: 0.50, y: 0.50, rRatio: 0.24, strength: 108 });
+      this.spawnPulseBeam({
+        x1: 0.12, y1: 0.25, x2: 0.88, y2: 0.25,
+        offDur: 2.4, warnDur: 1.0, onDur: 1.4, phase: 0
+      });
       if (this.beacons.length < 2) {
         const extra = this.nextSpawnedBeacon(this.player.x, this.player.y);
         this.beacons.push(extra);
@@ -1238,6 +1452,8 @@ export class GameWorld {
       }
     } else if (this.beaconsCollected >= 10 && this.bossPhase === 2) {
       this.bossPhase = 3;
+      this.wells.length = 0;
+      this.pulseBeams.length = 0;
       if (this.beacons.length > 1) {
         this.beacons.length = 1;
       }
@@ -1601,6 +1817,221 @@ export class GameWorld {
     this.checkLevelVictory();
   }
 
+  clampPlayerInsideBounds() {
+    const bounds = this.getActiveBounds();
+    const minX = bounds.minX + this.player.r;
+    const maxX = Math.max(minX, bounds.maxX - this.player.r);
+    const minY = bounds.minY + this.player.r;
+    const maxY = Math.max(minY, bounds.maxY - this.player.r);
+    this.player.x = Math.min(maxX, Math.max(minX, this.player.x));
+    this.player.y = Math.min(maxY, Math.max(minY, this.player.y));
+  }
+
+  updateStageHazards(simDt) {
+    for (let i = 0; i < this.movingPillars.length; i++) {
+      const mp = this.movingPillars[i];
+      mp.t += simDt * mp.speed * 1.45;
+      const s = 0.5 - 0.5 * Math.cos(mp.t + mp.phase * Math.PI * 2);
+      mp.x = mp.x1 + (mp.x2 - mp.x1) * s;
+      mp.y = mp.y1 + (mp.y2 - mp.y1) * s;
+
+      const dx = this.player.x - mp.x;
+      const dy = this.player.y - mp.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = this.player.r + mp.r;
+      if (dist < minDist) {
+        const nx = dist > 1e-4 ? dx / dist : 0;
+        const ny = dist > 1e-4 ? dy / dist : 1;
+        const push = minDist - dist;
+        this.player.x += nx * push;
+        this.player.y += ny * push;
+        this.clampPlayerInsideBounds();
+        if (this.callbacks.onExternalShift) this.callbacks.onExternalShift(nx * push, ny * push);
+      }
+    }
+
+    for (let i = 0; i < this.streams.length; i++) {
+      const st = this.streams[i];
+      st.flowOffset = (st.flowOffset + simDt * st.speed) % 36;
+      if (
+        this.player.x >= st.x &&
+        this.player.x <= st.x + st.w &&
+        this.player.y >= st.y &&
+        this.player.y <= st.y + st.h
+      ) {
+        const sx = st.dirX * st.speed * simDt;
+        const sy = st.dirY * st.speed * simDt;
+        this.player.x += sx;
+        this.player.y += sy;
+        this.clampPlayerInsideBounds();
+        if (this.callbacks.onExternalShift) this.callbacks.onExternalShift(sx, sy);
+      }
+    }
+
+    for (let i = 0; i < this.bumpers.length; i++) {
+      const b = this.bumpers[i];
+      b.pulse += simDt * 3.0;
+      if (b.hitAnim > 0) b.hitAnim = Math.max(0, b.hitAnim - simDt * 4.2);
+      if (b.cooldown > 0) b.cooldown = Math.max(0, b.cooldown - simDt);
+
+      const dx = this.player.x - b.x;
+      const dy = this.player.y - b.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = this.player.r + b.r;
+
+      if (dist < minDist) {
+        const nx = dist > 1e-4 ? dx / dist : 0;
+        const ny = dist > 1e-4 ? dy / dist : 1;
+        const kick = b.cooldown <= 0 ? CONFIG.bumperBounceImpulse * 0.22 : (minDist - dist + 1);
+
+        this.player.x = b.x + nx * (minDist + 2);
+        this.player.y = b.y + ny * (minDist + 2);
+        this.clampPlayerInsideBounds();
+
+        if (this.callbacks.onExternalShift) this.callbacks.onExternalShift(nx * kick, ny * kick);
+
+        if (b.cooldown <= 0) {
+          b.cooldown = 0.18;
+          b.hitAnim = 1.0;
+          this.bumperHitsTotal += 1;
+          this.triggerPlayerHop(1.05);
+          this.triggerArenaImpulse(nx, ny, 1.8);
+          this.addRing(b.x, b.y, b.r * 0.9, b.r * 2.5, 0.26, '#ffd166', 4.0);
+          if (this.callbacks.onBumperHit) this.callbacks.onBumperHit({ x: b.x, y: b.y });
+        }
+      }
+    }
+
+    for (let i = 0; i < this.wells.length; i++) {
+      const w = this.wells[i];
+      w.phase += simDt * 2.2;
+      const dx = w.x - this.player.x;
+      const dy = w.y - this.player.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < w.radius && dist > w.coreR + this.player.r) {
+        const falloff = 1 - dist / w.radius;
+        const pull = falloff * w.strength * simDt;
+        const px = (dx / dist) * pull;
+        const py = (dy / dist) * pull;
+        this.player.x += px;
+        this.player.y += py;
+        this.clampPlayerInsideBounds();
+        if (this.callbacks.onExternalShift) this.callbacks.onExternalShift(px, py);
+      } else if (dist < w.coreR + this.player.r && dist > 1e-4) {
+        const push = w.coreR + this.player.r - dist;
+        this.player.x -= (dx / dist) * push;
+        this.player.y -= (dy / dist) * push;
+        this.clampPlayerInsideBounds();
+      }
+    }
+
+    for (let i = 0; i < this.portals.length; i++) {
+      const port = this.portals[i];
+      port.pulse += simDt * 3.4;
+      if (port.cooldown > 0) {
+        port.cooldown = Math.max(0, port.cooldown - simDt);
+        continue;
+      }
+
+      const trigDist = port.r + this.player.r * 0.62;
+      const dA = Math.hypot(this.player.x - port.ax, this.player.y - port.ay);
+      const dB = Math.hypot(this.player.x - port.bx, this.player.y - port.by);
+
+      let fromX = 0, fromY = 0, toX = 0, toY = 0, warped = false;
+      if (dA < trigDist) {
+        fromX = port.ax; fromY = port.ay; toX = port.bx; toY = port.by; warped = true;
+      } else if (dB < trigDist) {
+        fromX = port.bx; fromY = port.by; toX = port.ax; toY = port.ay; warped = true;
+      }
+
+      if (warped) {
+        port.cooldown = CONFIG.portalCooldown;
+        this.portalWarpsTotal += 1;
+
+        if (this.currentPath.length >= 2) {
+          this.allRoundPaths.push({
+            isFast: false,
+            points: simplifyPathRDP(this.currentPath, CONFIG.pathSimplifyEpsilon)
+          });
+        }
+
+        this.player.x = toX;
+        this.player.y = toY;
+        this.player.dx = 0;
+        this.player.dy = 0;
+        this.startNewPathSegment();
+        this.triggerPlayerHop(1.25);
+
+        this.addRing(fromX, fromY, port.r * 0.6, port.r * 2.4, 0.28, '#4cc9f0', 2.0);
+        this.addRing(toX, toY, port.r * 0.5, port.r * 2.8, 0.32, '#b388ff', 5.0);
+
+        if (this.callbacks.onPortalWarp) {
+          this.callbacks.onPortalWarp({ fromX, fromY, toX, toY });
+        }
+      }
+    }
+
+    for (let i = 0; i < this.pulseBeams.length; i++) {
+      const bm = this.pulseBeams[i];
+      const total = bm.offDur + bm.warnDur + bm.onDur;
+      const rawTime = this.roundSimTime + bm.phase * total;
+      const cycleIndex = Math.floor(rawTime / total);
+      const tCycle = rawTime - cycleIndex * total;
+
+      if (tCycle < bm.offDur) {
+        bm.state = 'off';
+        bm.stateProgress = tCycle / bm.offDur;
+      } else if (tCycle < bm.offDur + bm.warnDur) {
+        bm.state = 'warn';
+        bm.stateProgress = (tCycle - bm.offDur) / bm.warnDur;
+        if (bm.stateProgress >= 0.68 && bm.warnedCycle !== cycleIndex) {
+          bm.warnedCycle = cycleIndex;
+          if (this.callbacks.onBeamWarning) {
+            this.callbacks.onBeamWarning({
+              x: (bm.x1 + bm.x2) * 0.5,
+              y: (bm.y1 + bm.y2) * 0.5
+            });
+          }
+        }
+      } else {
+        bm.state = 'active';
+        bm.stateProgress = (tCycle - bm.offDur - bm.warnDur) / bm.onDur;
+
+        const segDist = this.pointToSegmentDist(
+          this.player.x, this.player.y, bm.x1, bm.y1, bm.x2, bm.y2
+        );
+        if (segDist < this.player.r * 0.76 && this.invulnTimer <= 0 && this.mode !== 'tutorial') {
+          if (this.hasShield) {
+            this.hasShield = false;
+            this.shieldCharge = 0;
+            this.shieldsBrokenTotal += 1;
+            this.invulnTimer = CONFIG.shieldInvulnDuration;
+            this.triggerPlayerHop(1.15);
+            this.triggerHitstop(CONFIG.hitstopDuration);
+            this.triggerArenaImpulse(0, 1, 2.8);
+            this.addRing(
+              this.player.x, this.player.y, this.player.r, this.player.r * 3.0, 0.3, '#4cc9f0', CONFIG.beamHeightZ
+            );
+            if (this.callbacks.onShieldBreak) {
+              this.callbacks.onShieldBreak({ x: this.player.x, y: this.player.y });
+            }
+          } else {
+            this.isOver = true;
+            this.isVictory = false;
+            this.failReasonKey = 'motBeamHit';
+            this.triggerArenaImpulse(0, 1, 3.2);
+            if (this.callbacks.onGameOver) {
+              this.callbacks.onGameOver(this.getRoundSummary());
+            }
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   update(rawDt, wantsSlowMo = false, dragDistance = 0, inputHasMoved = false) {
     this.updateArenaSpring(rawDt);
     if (this.isOver) return;
@@ -1628,6 +2059,9 @@ export class GameWorld {
         b.pulse += rawDt * 2.4;
         b.z = CONFIG.beaconHoverBase + Math.sin(b.pulse * 0.85) * CONFIG.beaconHoverAmp;
       }
+      for (const b of this.bumpers) b.pulse += rawDt * 2.2;
+      for (const port of this.portals) port.pulse += rawDt * 2.5;
+      for (const w of this.wells) w.phase += rawDt * 1.8;
       this.updateDailyGhostPlayback();
       return;
     }
@@ -1678,6 +2112,10 @@ export class GameWorld {
           return;
         }
       }
+    }
+
+    if (this.updateStageHazards(simDt)) {
+      return;
     }
 
     this.recordPlayerStep(simDt);
@@ -1822,7 +2260,9 @@ export class GameWorld {
         endedWithShield: this.hasShield,
         shieldsBroken: this.shieldsBrokenTotal,
         shieldsCharged: this.shieldsChargedTotal,
-        needleEyes: this.needleEyesTotal
+        needleEyes: this.needleEyesTotal,
+        bumperHits: this.bumperHitsTotal,
+        portalWarps: this.portalWarpsTotal
       });
     }
 
@@ -1847,7 +2287,11 @@ export class GameWorld {
       arenaWidth: this.width,
       arenaHeight: this.height,
       paths: finalPaths,
-      pillars: this.pillars.map((p) => ({ x: p.x, y: p.y, r: p.r })),
+      stage: this.levelConfig ? this.levelConfig.stage : 1,
+      pillars: [
+        ...this.pillars.map((p) => ({ x: p.x, y: p.y, r: p.r })),
+        ...this.movingPillars.map((p) => ({ x: p.x, y: p.y, r: p.r }))
+      ],
       beaconNodes: [...this.beaconHistory],
       crashPoint: this.isVictory ? null : { x: this.player.x, y: this.player.y }
     };

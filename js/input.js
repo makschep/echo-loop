@@ -82,6 +82,16 @@ export class InputController {
     this.target.y *= scaleY;
   }
 
+  applyExternalOffset(dx, dy) {
+    this.target.x += dx;
+    this.target.y += dy;
+  }
+
+  teleportTo(x, y) {
+    this.target.x = x;
+    this.target.y = y;
+  }
+
   isSlowKeyHeld() {
     for (const k of SLOW_KEYS) {
       if (this.pressedKeys.has(k)) return true;
