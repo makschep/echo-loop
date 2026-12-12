@@ -1,7 +1,16 @@
+import { getGuideText, getSkinText, t } from './i18n.js';
+
 export const APP_LINK = 'https://t.me/echolp_bot/play';
 
 export const CONFIG = {
   maxDeltaTime: 0.05,
+
+  // Оптимизация DPR и автоадаптация разрешения
+  maxCanvasDpr: 2.0,
+  adaptiveDprScale: 0.82,
+  fpsDropThresholdDt: 0.022,  // ~45 FPS (22 мс)
+  fpsSampleWindow: 45,
+  fpsDropHoldTime: 1.5,
 
   // Геометрия арены и иерархия размеров
   hudTopOffset: 68,
@@ -14,39 +23,45 @@ export const CONFIG = {
   beaconRadiusFactor: 0.84,
 
   // Параметры 2.5D камеры и объёма
-  camPitchRad: 0.285,         // ~16.3° базовый наклон стола в перспективу
-  camDynamicPitchMax: 0.042,  // Динамический отклик наклона по Y игрока
-  camDynamicRollMax: 0.052,   // Динамический крен стола по X игрока
-  camFocalLength: 1100,       // Фокусное расстояние перспективы (px)
-  camFitScale25D: 0.915,      // Коэффициент вписывания трапеции стола в экран
-  camTransitionSpeed: 7.5,    // Скорость плавного перехода 2.5D <-> 2D
-  boardRimHeight: 11,         // Высота 3D-бортов арены (px)
-  boardSlabThickness: 12,     // Передняя толщина плиты стола (px)
-  subGridDepth: -24,          // Глубина нижнего параллакс-слоя под полом (px)
-  pillarHeight: 34,           // Высота 3D-колонн монолитов (px)
-  beaconHoverBase: 11,        // Базовая высота левитации маяка над полом (px)
-  beaconHoverAmp: 3.2,        // Амплитуда дыхания высоты маяка (px)
+  camPitchRad: 0.285,
+  camDynamicPitchMax: 0.042,
+  camDynamicRollMax: 0.052,
+  camFocalLength: 1100,
+  camFitScale25D: 0.915,
+  camTransitionSpeed: 7.5,
+  boardRimHeight: 11,
+  boardSlabThickness: 12,
+  subGridDepth: -24,
+  pillarHeight: 34,
+  beaconHoverBase: 11,
+  beaconHoverAmp: 3.2,
   beaconLightRadiusRatio: 0.52,
 
-  // Управление (relative drag)
+  // Управление (relative drag + клавиатура Desktop)
   inputSensitivity: 1.08,
   inputSmoothing: 28,
+  keyboardSpeedPx: 340,
 
-  // «Тактический перехват» (замедление времени при отрыве пальца)
+  // «Тактический перехват» (замедление времени)
   slowMoScale: 0.25,
   focusMaxTime: 1.1,
   focusRegenDuration: 2.2,
   timeScaleLerpSpeed: 14,
 
-  // Параметризация траектории Эха по длине дуги
+  // Параметризация и упрощение траекторий Эха
   recordMinInterval: 0.016,
   recordMinDistSq: 4,
+  pathSimplifyEpsilon: 1.4,   // Порог прореживания коллинеарных точек (< 1.4 px)
   minArcEffectiveLength: 48,
   echoBaseSpeed: 135,
   echoMaxSpeed: 215,
   echoSpeedPerBeacon: 3.1,
   echoTurnaroundPause: 0.23,
   echoEaseFraction: 0.20,
+
+  // Запись «Призрака личного рекорда дня»
+  dailyGhostStepSec: 0.15,
+  dailyGhostMaxPoints: 1200,
 
   // Плавная кривая входа (первые 3 клона)
   earlyEchoCount: 3,
@@ -122,6 +137,8 @@ export const PALETTE = {
   pathFast: [255, 176, 58],
   pathSentry: [148, 163, 184],
   pathCurrent: 'rgba(255, 255, 255, 0.075)',
+  dailyGhostRing: 'rgba(44, 229, 216, 0.36)',
+  dailyGhostTrail: 'rgba(44, 229, 216, 0.16)',
 
   echoNormal: {
     highlight: '#5d6776',
@@ -182,11 +199,21 @@ export const PALETTE = {
   }
 };
 
+function makeSkin(def) {
+  return {
+    ...def,
+    get name() {
+      return getSkinText(def.id).name;
+    },
+    get conditionText() {
+      return getSkinText(def.id).cond;
+    }
+  };
+}
+
 export const SKINS = [
-  {
+  makeSkin({
     id: 'ceramic',
-    name: 'Матовая керамика',
-    conditionText: 'Базовый материал',
     material: {
       highlight: '#f7f5f0',
       mid: '#d5d1c8',
@@ -196,12 +223,10 @@ export const SKINS = [
       specular: 'rgba(255, 255, 255, 0.26)'
     },
     isUnlocked: () => true,
-    getProgress: () => 'Открыт'
-  },
-  {
+    getProgress: () => t('skinOpen')
+  }),
+  makeSkin({
     id: 'titanium',
-    name: 'Шлифованный титан',
-    conditionText: 'Наберите рекорд 10 в любом режиме',
     material: {
       highlight: '#eef3f8',
       mid: '#8e9aa8',
@@ -212,11 +237,9 @@ export const SKINS = [
     },
     isUnlocked: (stats) => Math.max(stats.bestClassic, stats.bestDailyEver) >= 10,
     getProgress: (stats) => `${Math.min(10, Math.max(stats.bestClassic, stats.bestDailyEver))}/10`
-  },
-  {
+  }),
+  makeSkin({
     id: 'obsidian',
-    name: 'Обсидиан',
-    conditionText: 'Наберите рекорд 25 в любом режиме',
     material: {
       highlight: '#4c5261',
       mid: '#1c1f26',
@@ -227,11 +250,9 @@ export const SKINS = [
     },
     isUnlocked: (stats) => Math.max(stats.bestClassic, stats.bestDailyEver) >= 25,
     getProgress: (stats) => `${Math.min(25, Math.max(stats.bestClassic, stats.bestDailyEver))}/25`
-  },
-  {
+  }),
+  makeSkin({
     id: 'cobalt',
-    name: 'Анодированный кобальт',
-    conditionText: 'Выполните 15 опасных сближений (Graze)',
     material: {
       highlight: '#6bb0ff',
       mid: '#1f57b8',
@@ -242,11 +263,9 @@ export const SKINS = [
     },
     isUnlocked: (stats) => stats.totalGrazes >= 15,
     getProgress: (stats) => `${Math.min(15, stats.totalGrazes)}/15`
-  },
-  {
+  }),
+  makeSkin({
     id: 'lacquer',
-    name: 'Красный лак',
-    conditionText: 'Завершите «Вызов дня» со счётом 15+',
     material: {
       highlight: '#ff6b6b',
       mid: '#b81d2a',
@@ -257,11 +276,9 @@ export const SKINS = [
     },
     isUnlocked: (stats) => stats.bestDailyEver >= 15,
     getProgress: (stats) => `${Math.min(15, stats.bestDailyEver)}/15`
-  },
-  {
+  }),
+  makeSkin({
     id: 'quartz',
-    name: 'Кварцевый монолит',
-    conditionText: 'Пройдите все 15 уровней кампании',
     material: {
       highlight: '#e8fffb',
       mid: '#79c2be',
@@ -284,48 +301,31 @@ export const SKINS = [
       for (let i = 1; i <= 15; i++) {
         if ((stars[i] || 0) >= 1) completed++;
       }
-      return `${completed}/15 ур.`;
+      return t('skinLevelsUnit', { cur: completed });
     }
-  }
+  })
 ];
 
+function makeGuideCard(id, previewType) {
+  return {
+    id,
+    previewType,
+    get title() {
+      return getGuideText(id).title;
+    },
+    get desc() {
+      return getGuideText(id).desc;
+    }
+  };
+}
+
 export const GUIDE_CARDS = [
-  {
-    id: 'echo',
-    title: '2.5D Арена, Эхо и Призрак цели',
-    desc: 'Каждый путь порождает объёмного клона на 4 цикла. Маяки парят над полом с лучом-проекцией, а пунктир показывает следующую цель.',
-    previewType: 'echo'
-  },
-  {
-    id: 'focus',
-    title: 'Тактический перехват',
-    desc: 'Отпустите палец от экрана — время замедлится до 25% на 1.1 сек, а сфера слегка приподнимется над столом для точного манёвра.',
-    previewType: 'focus'
-  },
-  {
-    id: 'graze',
-    title: 'Graze и Эхо-щит',
-    desc: 'Проскользните вплотную к клону для бонуса +1 и продления комбо. Каждые 3 Graze заряжают Эхо-щит, поглощающий удар.',
-    previewType: 'graze'
-  },
-  {
-    id: 'purge',
-    title: 'Очищающий маяк',
-    desc: 'Бирюзовый парящий маяк освещает арену и при сборе стирает 2 самых старых ваших отражения.',
-    previewType: 'purge'
-  },
-  {
-    id: 'fast',
-    title: 'Ускоренное эхо и Монолиты',
-    desc: 'Янтарные клоны двигаются на 25% быстрее. В главах кампании встречаются 3D-колонны, парные маяки и сжимающиеся борта.',
-    previewType: 'fast'
-  },
-  {
-    id: 'needle',
-    title: 'Игольное ушко',
-    desc: 'Проскок между двумя клонами одновременно даёт +5 очков и мгновенно полностью заряжает Эхо-щит.',
-    previewType: 'needle'
-  }
+  makeGuideCard('echo', 'echo'),
+  makeGuideCard('focus', 'focus'),
+  makeGuideCard('graze', 'graze'),
+  makeGuideCard('purge', 'purge'),
+  makeGuideCard('fast', 'fast'),
+  makeGuideCard('needle', 'needle')
 ];
 
 export function getSkinById(id) {

@@ -39,11 +39,11 @@
       </div>
 
       <div class="hud-right">
-        <button id="btn-skip-tutorial" class="btn-mini-skip hidden" type="button">
+        <button id="btn-skip-tutorial" class="btn-mini-skip hidden" type="button" data-i18n="hudSkipTutorial">
           В игру →
         </button>
 
-        <div id="hud-shield" class="hud-shield" aria-label="Заряд щита">
+        <div id="hud-shield" class="hud-shield" aria-label="Shield">
           <span id="hud-shield-label" class="hud-mini-label">0/3</span>
           <div class="shield-segments">
             <span class="shield-seg"></span>
@@ -53,11 +53,11 @@
         </div>
 
         <div id="hud-echoes-box" class="hud-mini-stat">
-          <span class="hud-mini-label">ЭХО</span>
+          <span class="hud-mini-label" data-i18n="hudEchoes">ЭХО</span>
           <span id="hud-echoes" class="hud-mini-val">0</span>
         </div>
 
-        <button id="btn-pause" class="icon-btn" type="button" aria-label="Пауза">
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="8" y1="5" x2="8" y2="19"></line>
             <line x1="16" y1="5" x2="16" y2="19"></line>
@@ -70,7 +70,7 @@
     <div id="hud-callout" class="hud-callout hidden"></div>
 
     <!-- Подсказка управления в начале раунда -->
-    <div id="touch-hint" class="touch-hint hidden">
+    <div id="touch-hint" class="touch-hint hidden" data-i18n="touchHintDefault">
       Водите пальцем • Отпустите для замедления
     </div>
 
@@ -78,52 +78,55 @@
     <section id="screen-menu" class="screen active">
       <div class="panel menu-panel">
         <div class="top-bar">
-          <span class="version-label">ECHO LOOP // 2.5D</span>
+          <span class="version-label">ECHO LOOP // V4.1</span>
           <div class="top-actions">
-            <button id="btn-cam-menu" class="pill-toggle on" type="button" aria-label="Режим камеры">
+            <button id="btn-lang-menu" class="pill-toggle" type="button" aria-label="Language">
+              RU
+            </button>
+            <button id="btn-cam-menu" class="pill-toggle on" type="button" aria-label="Camera 2.5D">
               2.5D
             </button>
-            <button id="btn-hints-menu" class="pill-toggle on" type="button" aria-label="Подсказки">
+            <button id="btn-hints-menu" class="pill-toggle on" type="button" aria-label="Hints">
               ПОДСК.
             </button>
-            <button id="btn-open-guide" class="icon-btn" type="button" aria-label="Справочник механик">
+            <button id="btn-open-guide" class="icon-btn" type="button" aria-label="Guide">
               <span class="question-glyph">?</span>
             </button>
-            <button id="btn-mute-menu" class="icon-btn" type="button" aria-label="Звук"></button>
+            <button id="btn-mute-menu" class="icon-btn" type="button" aria-label="Audio"></button>
           </div>
         </div>
 
         <!-- Плашка входящей дуэли -->
         <div id="duel-invite-banner" class="duel-banner hidden">
           <div class="duel-banner-top">
-            <span class="duel-badge">ВХОДЯЩИЙ ВЫЗОВ</span>
-            <button id="btn-dismiss-duel" class="duel-close" type="button" aria-label="Скрыть">×</button>
+            <span class="duel-badge" data-i18n="duelIncomingBadge">ВХОДЯЩИЙ ВЫЗОВ</span>
+            <button id="btn-dismiss-duel" class="duel-close" type="button" aria-label="Close">×</button>
           </div>
           <div id="duel-invite-desc" class="duel-banner-desc">Цель: побить счёт 0</div>
-          <button id="btn-accept-duel" class="btn btn-duel-accept" type="button">
+          <button id="btn-accept-duel" class="btn btn-duel-accept" type="button" data-i18n="duelAcceptBtn">
             Принять вызов
           </button>
         </div>
 
         <div class="hero-block">
           <canvas id="hero-sphere-canvas" width="112" height="92"></canvas>
-          <h1 class="game-title">ЭХО-ПЕТЛЯ</h1>
-          <p class="game-subtitle">
+          <h1 class="game-title" data-i18n="heroTitle">ЭХО-ПЕТЛЯ</h1>
+          <p class="game-subtitle" data-i18n="heroSubtitle">
             Собирайте парящие маяки. Каждый пройденный путь становится вашим отражением.
           </p>
         </div>
 
         <div class="stats-strip">
           <div class="stat-box">
-            <span class="stat-label">УРОВНИ</span>
+            <span class="stat-label" data-i18n="statLevels">УРОВНИ</span>
             <span id="menu-levels-progress" class="stat-value">0/15</span>
           </div>
           <div class="stat-box">
-            <span class="stat-label">РЕКОРД</span>
+            <span class="stat-label" data-i18n="statRecord">РЕКОРД</span>
             <span id="menu-best-classic" class="stat-value">0</span>
           </div>
           <div class="stat-box">
-            <span class="stat-label">ВЫЗОВ ДНЯ</span>
+            <span class="stat-label" data-i18n="statDaily">ВЫЗОВ ДНЯ</span>
             <span id="menu-best-daily" class="stat-value">0</span>
           </div>
         </div>
@@ -131,30 +134,30 @@
         <div class="action-stack">
           <button id="btn-open-levels" class="btn btn-primary" type="button">
             <div class="btn-col">
-              <span>Кампания по уровням</span>
-              <span class="btn-sub">15 тактических 2.5D-глав • обучение</span>
+              <span data-i18n="menuCampaignTitle">Кампания по уровням</span>
+              <span class="btn-sub" data-i18n="menuCampaignSub">15 тактических 2.5D-глав • обучение</span>
             </div>
             <span id="menu-total-stars" class="btn-pill-dark">0 ★</span>
           </button>
 
           <button id="btn-play-classic" class="btn btn-secondary" type="button">
             <div class="btn-col">
-              <span>На рекорд</span>
-              <span class="btn-sub">Бесконечная петля</span>
+              <span data-i18n="menuEndlessTitle">На рекорд</span>
+              <span class="btn-sub" data-i18n="menuEndlessSub">Бесконечная петля</span>
             </div>
             <span id="menu-classic-badge" class="btn-sub">СТАРТ →</span>
           </button>
 
           <button id="btn-play-daily" class="btn btn-secondary" type="button">
             <div class="btn-col">
-              <span>Вызов дня</span>
-              <span class="btn-sub">Единая арена для всех игроков</span>
+              <span data-i18n="menuDailyTitle">Вызов дня</span>
+              <span class="btn-sub" data-i18n="menuDailySub">Единая арена для всех игроков</span>
             </div>
             <span id="menu-daily-date" class="btn-sub">UTC</span>
           </button>
 
           <button id="btn-open-skins" class="btn btn-ghost" type="button">
-            <span>Материалы сферы</span>
+            <span data-i18n="menuSkinsTitle">Материалы сферы</span>
             <span id="menu-skin-count" class="btn-badge">1 / 6</span>
           </button>
         </div>
@@ -165,22 +168,22 @@
     <section id="screen-onboarding" class="screen">
       <div class="panel compact-panel">
         <div class="modal-header">
-          <h2 class="modal-title">ПЕРЕД СТАРТОМ</h2>
-          <button id="btn-close-onboarding" class="icon-btn" type="button" aria-label="Закрыть">
+          <h2 class="modal-title" data-i18n="onboardingTitle">ПЕРЕД СТАРТОМ</h2>
+          <button id="btn-close-onboarding" class="icon-btn" type="button" aria-label="Close">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="6" y1="6" x2="18" y2="18"></line>
               <line x1="18" y1="6" x2="6" y2="18"></line>
             </svg>
           </button>
         </div>
-        <p class="pause-note">
+        <p class="pause-note" data-i18n="onboardingDesc">
           Хотите за 20 секунд освоить управление на 2.5D-столе, замедление времени и уклонение от эха — или начать сразу?
         </p>
         <div class="action-stack">
-          <button id="btn-start-tutorial" class="btn btn-primary" type="button">
+          <button id="btn-start-tutorial" class="btn btn-primary" type="button" data-i18n="onboardingStartBtn">
             Быстрый ввод (20 сек)
           </button>
-          <button id="btn-skip-onboarding" class="btn btn-secondary" type="button">
+          <button id="btn-skip-onboarding" class="btn btn-secondary" type="button" data-i18n="onboardingSkipBtn">
             Сразу в игру
           </button>
         </div>
@@ -192,10 +195,10 @@
       <div class="panel levels-panel">
         <div class="modal-header">
           <div>
-            <h2 class="modal-title">КАМПАНИЯ • 15 ГЛАВ</h2>
+            <h2 class="modal-title" data-i18n="levelsModalTitle">КАМПАНИЯ • 15 ГЛАВ</h2>
             <span id="levels-stars-summary" class="levels-sub">Собрано звёзд: 0 / 45 ★</span>
           </div>
-          <button id="btn-close-levels" class="icon-btn" type="button" aria-label="Закрыть">
+          <button id="btn-close-levels" class="icon-btn" type="button" aria-label="Close">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="6" y1="6" x2="18" y2="18"></line>
               <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -229,10 +232,10 @@
       <div class="panel guide-panel">
         <div class="modal-header">
           <div>
-            <h2 class="modal-title">МЕХАНИКИ ИГРЫ</h2>
-            <span class="levels-sub">Интерактивная памятка всех функций</span>
+            <h2 class="modal-title" data-i18n="guideModalTitle">МЕХАНИКИ ИГРЫ</h2>
+            <span class="levels-sub" data-i18n="guideModalSub">Интерактивная памятка всех функций</span>
           </div>
-          <button id="btn-close-guide" class="icon-btn" type="button" aria-label="Закрыть">
+          <button id="btn-close-guide" class="icon-btn" type="button" aria-label="Close">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="6" y1="6" x2="18" y2="18"></line>
               <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -243,7 +246,7 @@
         <div id="guide-cards-list" class="guide-cards-list"></div>
 
         <div class="guide-footer">
-          <button id="btn-replay-tutorial" class="btn btn-secondary" type="button">
+          <button id="btn-replay-tutorial" class="btn btn-secondary" type="button" data-i18n="guideReplayBtn">
             Пройти интерактивную тренировку (20 сек)
           </button>
         </div>
@@ -254,8 +257,8 @@
     <section id="screen-skins" class="screen">
       <div class="panel skins-panel">
         <div class="modal-header">
-          <h2 class="modal-title">МАТЕРИАЛЫ СФЕРЫ</h2>
-          <button id="btn-close-skins" class="icon-btn" type="button" aria-label="Закрыть">
+          <h2 class="modal-title" data-i18n="skinsModalTitle">МАТЕРИАЛЫ СФЕРЫ</h2>
+          <button id="btn-close-skins" class="icon-btn" type="button" aria-label="Close">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="6" y1="6" x2="18" y2="18"></line>
               <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -270,24 +273,27 @@
     <section id="screen-pause" class="screen">
       <div class="panel compact-panel">
         <div class="modal-header">
-          <h2 class="modal-title">ПАУЗА</h2>
+          <h2 class="modal-title" data-i18n="pauseTitle">ПАУЗА</h2>
           <div class="top-actions">
+            <button id="btn-lang-pause" class="pill-toggle" type="button" aria-label="Language">
+              RU
+            </button>
             <button id="btn-cam-pause" class="pill-toggle on" type="button">
               2.5D
             </button>
             <button id="btn-hints-pause" class="pill-toggle on" type="button">
               ПОДСК.
             </button>
-            <button id="btn-guide-pause" class="icon-btn" type="button" aria-label="Справочник">
+            <button id="btn-guide-pause" class="icon-btn" type="button" aria-label="Guide">
               <span class="question-glyph">?</span>
             </button>
-            <button id="btn-mute-pause" class="icon-btn" type="button" aria-label="Звук"></button>
+            <button id="btn-mute-pause" class="icon-btn" type="button" aria-label="Audio"></button>
           </div>
         </div>
         <p id="pause-note" class="pause-note">Траектории зафиксированы. Готовы продолжить цикл?</p>
         <div class="action-stack">
-          <button id="btn-resume" class="btn btn-primary" type="button">Продолжить</button>
-          <button id="btn-restart-pause" class="btn btn-secondary" type="button">Начать заново</button>
+          <button id="btn-resume" class="btn btn-primary" type="button" data-i18n="pauseResumeBtn">Продолжить</button>
+          <button id="btn-restart-pause" class="btn btn-secondary" type="button" data-i18n="pauseRestartBtn">Начать заново</button>
           <button id="btn-exit-pause" class="btn btn-ghost" type="button">В главное меню</button>
         </div>
       </div>
@@ -302,7 +308,7 @@
             <h2 id="go-title" class="gameover-title">ПЕТЛЯ ЗАМКНУЛАСЬ</h2>
           </div>
           <div class="gameover-score-block">
-            <span id="go-new-record" class="record-pill hidden">НОВЫЙ РЕКОРД</span>
+            <span id="go-new-record" class="record-pill hidden" data-i18n="goNewRecord">НОВЫЙ РЕКОРД</span>
             <span id="go-stars-pill" class="stars-pill hidden">★★★</span>
             <span id="go-score" class="gameover-score">0</span>
           </div>
@@ -316,11 +322,11 @@
 
         <div class="go-metrics">
           <div class="go-metric">
-            <span class="stat-label">МАЯКИ</span>
+            <span class="stat-label" data-i18n="goMetricBeacons">МАЯКИ</span>
             <span id="go-beacons" class="go-metric-val">0</span>
           </div>
           <div class="go-metric">
-            <span class="stat-label">GRAZE</span>
+            <span class="stat-label" data-i18n="goMetricGrazes">GRAZE</span>
             <span id="go-grazes" class="go-metric-val">0</span>
           </div>
           <div class="go-metric">
@@ -332,7 +338,7 @@
         <p id="go-motivation" class="go-motivation"></p>
 
         <div class="action-stack">
-          <button id="btn-next-level" class="btn btn-primary hidden" type="button">
+          <button id="btn-next-level" class="btn btn-primary hidden" type="button" data-i18n="goNextLevelBtn">
             Следующий уровень →
           </button>
           <button id="btn-restart-go" class="btn btn-primary" type="button">Заново</button>
@@ -340,13 +346,13 @@
             Бросить вызов другу
           </button>
           <div class="action-row">
-            <button id="btn-share" class="btn btn-secondary flex-grow" type="button">
+            <button id="btn-share" class="btn btn-secondary flex-grow" type="button" data-i18n="goShareMapBtn">
               Поделиться картой
             </button>
-            <button id="btn-levels-go" class="btn btn-ghost hidden" type="button">
+            <button id="btn-levels-go" class="btn btn-ghost hidden" type="button" data-i18n="goLevelsBtn">
               Уровни
             </button>
-            <button id="btn-menu-go" class="btn btn-ghost" type="button" aria-label="Меню">
+            <button id="btn-menu-go" class="btn btn-ghost" type="button" data-i18n="goMenuBtn">
               Меню
             </button>
           </div>

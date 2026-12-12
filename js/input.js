@@ -1,12 +1,21 @@
 import { CONFIG } from './config.js';
 
+const MOVE_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'
+]);
+
+const SLOW_KEYS = new Set(['Space', 'ShiftLeft', 'ShiftRight']);
+
 export class InputController {
-  constructor(canvas, onFirstMove = null) {
+  constructor(canvas, onFirstMove = null, onShortcut = null) {
     this.canvas = canvas;
     this.onFirstMove = onFirstMove;
+    this.onShortcut = onShortcut;
 
     this.activePointerId = null;
     this.isTouching = false;
+    this.usedPointerInRound = false;
     this.lastPointer = { x: 0, y: 0 };
     this.target = { x: 0, y: 0 };
     this.enabled = false;
@@ -14,9 +23,14 @@ export class InputController {
     this.totalDragDistance = 0;
     this.yPerspectiveCompensation = 1.04;
 
+    this.pressedKeys = new Set();
+
     this.handlePointerDown = this.handlePointerDown.bind(this);
     this.handlePointerMove = this.handlePointerMove.bind(this);
     this.handlePointerUp = this.handlePointerUp.bind(this);
+    this.handleKeyDown = this.handleKeyDown.bind(this);
+    this.handleKeyUp = this.handleKeyUp.bind(this);
+    this.clearKeys = this.clearKeys.bind(this);
 
     this.bindEvents();
   }
@@ -27,6 +41,16 @@ export class InputController {
     this.canvas.addEventListener('pointerup', this.handlePointerUp, { passive: false });
     this.canvas.addEventListener('pointercancel', this.handlePointerUp, { passive: false });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', this.handleKeyDown);
+      window.addEventListener('keyup', this.handleKeyUp);
+      window.addEventListener('blur', this.clearKeys);
+    }
+  }
+
+  clearKeys() {
+    this.pressedKeys.clear();
   }
 
   setEnabled(flag) {
@@ -34,6 +58,7 @@ export class InputController {
     if (!this.enabled) {
       this.activePointerId = null;
       this.isTouching = false;
+      this.pressedKeys.clear();
     }
   }
 
@@ -46,8 +71,10 @@ export class InputController {
     this.target.y = y;
     this.activePointerId = null;
     this.isTouching = false;
+    this.usedPointerInRound = false;
     this.hasMovedInRound = false;
     this.totalDragDistance = 0;
+    this.pressedKeys.clear();
   }
 
   shiftTargetProportionally(scaleX, scaleY) {
@@ -55,8 +82,55 @@ export class InputController {
     this.target.y *= scaleY;
   }
 
+  isSlowKeyHeld() {
+    for (const k of SLOW_KEYS) {
+      if (this.pressedKeys.has(k)) return true;
+    }
+    return false;
+  }
+
+  isMoveKeyHeld() {
+    for (const k of MOVE_KEYS) {
+      if (this.pressedKeys.has(k)) return true;
+    }
+    return false;
+  }
+
   isReGripping() {
-    return this.enabled && this.hasMovedInRound && !this.isTouching;
+    if (!this.enabled || !this.hasMovedInRound) return false;
+    if (this.isSlowKeyHeld()) return true;
+    if (this.usedPointerInRound && !this.isTouching && !this.isMoveKeyHeld()) {
+      return true;
+    }
+    return false;
+  }
+
+  handleKeyDown(e) {
+    const code = e.code;
+
+    if (!e.repeat && typeof this.onShortcut === 'function') {
+      if (code === 'Escape' || code === 'KeyP') {
+        e.preventDefault();
+        this.onShortcut('pause');
+        return;
+      }
+      if (code === 'KeyR') {
+        this.onShortcut('restart');
+      } else if (code === 'Enter') {
+        this.onShortcut('enter');
+      }
+    }
+
+    if (!this.enabled) return;
+
+    if (MOVE_KEYS.has(code) || SLOW_KEYS.has(code)) {
+      e.preventDefault();
+      this.pressedKeys.add(code);
+    }
+  }
+
+  handleKeyUp(e) {
+    this.pressedKeys.delete(e.code);
   }
 
   handlePointerDown(e) {
@@ -67,6 +141,7 @@ export class InputController {
     if (this.activePointerId === null) {
       this.activePointerId = e.pointerId;
       this.isTouching = true;
+      this.usedPointerInRound = true;
       this.lastPointer.x = e.clientX;
       this.lastPointer.y = e.clientY;
       try {
@@ -80,7 +155,10 @@ export class InputController {
     e.preventDefault();
 
     const dx = (e.clientX - this.lastPointer.x) * CONFIG.inputSensitivity;
-    const dy = (e.clientY - this.lastPointer.y) * CONFIG.inputSensitivity * this.yPerspectiveCompensation;
+    const dy =
+      (e.clientY - this.lastPointer.y) *
+      CONFIG.inputSensitivity *
+      this.yPerspectiveCompensation;
 
     this.lastPointer.x = e.clientX;
     this.lastPointer.y = e.clientY;
@@ -108,7 +186,38 @@ export class InputController {
     this.isTouching = false;
   }
 
+  applyKeyboardVelocity(dt) {
+    if (!this.enabled || this.pressedKeys.size === 0) return;
+
+    let kx = 0;
+    let ky = 0;
+    if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) kx -= 1;
+    if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) kx += 1;
+    if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) ky -= 1;
+    if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) ky += 1;
+
+    if (kx === 0 && ky === 0) return;
+
+    const len = Math.hypot(kx, ky);
+    const speed = CONFIG.keyboardSpeedPx * dt;
+    const vx = (kx / len) * speed;
+    const vy = (ky / len) * speed;
+
+    this.target.x += vx;
+    this.target.y += vy;
+    this.totalDragDistance += Math.hypot(vx, vy);
+
+    if (!this.hasMovedInRound) {
+      this.hasMovedInRound = true;
+      if (typeof this.onFirstMove === 'function') {
+        this.onFirstMove();
+      }
+    }
+  }
+
   update(dt, player, bounds, pillars = []) {
+    this.applyKeyboardVelocity(dt);
+
     const prevX = player.x;
     const prevY = player.y;
 
@@ -124,7 +233,6 @@ export class InputController {
     player.x += (this.target.x - player.x) * smoothFactor;
     player.y += (this.target.y - player.y) * smoothFactor;
 
-    // Скольжение по касательной вокруг 3D-колонн монолитов
     for (let i = 0; i < pillars.length; i++) {
       const p = pillars[i];
       const dx = player.x - p.x;

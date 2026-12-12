@@ -7,10 +7,15 @@ class AudioSynthesizer {
     this.masterGain = null;
     this.muted = false;
     this.slowMoActive = false;
+
+    this.ambient = null;
+    this.ambientTier = 0;
+    this.ambientStopTimer = null;
   }
 
   ensureContext() {
     if (this.muted) return null;
+    if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -47,6 +52,9 @@ class AudioSynthesizer {
 
   setMuted(muted) {
     this.muted = Boolean(muted);
+    if (this.muted) {
+      this.stopAmbientImmediate();
+    }
   }
 
   isMuted() {
@@ -64,7 +72,6 @@ class AudioSynthesizer {
     this.masterFilter.frequency.cancelScheduledValues(now);
     this.masterFilter.frequency.setTargetAtTime(targetFreq, now, 0.045);
 
-    // Деликатный низкочастотный тактильный импульс входа в 2.5D-фокус
     if (flag) {
       this.playTone(146.83, {
         type: 'sine',
@@ -76,18 +83,179 @@ class AudioSynthesizer {
     }
   }
 
+  ensureAmbientNodes() {
+    const ctx = this.ensureContext();
+    const out = this.getOutputNode();
+    if (!ctx || !out) return null;
+    if (this.ambient) return this.ambient;
+
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(200, now);
+    filter.Q.setValueAtTime(0.7, now);
+
+    const baseGain = ctx.createGain();
+    baseGain.gain.setValueAtTime(0.0001, now);
+
+    const harmGain = ctx.createGain();
+    harmGain.gain.setValueAtTime(0.0001, now);
+
+    // D2 + A2 тёплая квинтовая основа
+    const oscRoot = ctx.createOscillator();
+    oscRoot.type = 'sine';
+    oscRoot.frequency.setValueAtTime(73.42, now);
+
+    const oscFifth = ctx.createOscillator();
+    oscFifth.type = 'triangle';
+    oscFifth.frequency.setValueAtTime(110.0, now);
+
+    // Высокая гармоническая ступень для комбо x4..x5
+    const oscHarm = ctx.createOscillator();
+    oscHarm.type = 'sine';
+    oscHarm.frequency.setValueAtTime(220.0, now);
+
+    // Мягкий LFO дыхания фильтра (~1.1 Гц)
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(1.1, now);
+
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.setValueAtTime(36, now);
+
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+
+    oscRoot.connect(baseGain);
+    oscFifth.connect(baseGain);
+    oscHarm.connect(harmGain);
+
+    baseGain.connect(filter);
+    harmGain.connect(filter);
+    filter.connect(out);
+
+    oscRoot.start(now);
+    oscFifth.start(now);
+    oscHarm.start(now);
+    lfo.start(now);
+
+    this.ambient = {
+      filter,
+      baseGain,
+      harmGain,
+      oscRoot,
+      oscFifth,
+      oscHarm,
+      lfo,
+      lfoGain
+    };
+    return this.ambient;
+  }
+
+  stopAmbientImmediate() {
+    if (this.ambientStopTimer) {
+      clearTimeout(this.ambientStopTimer);
+      this.ambientStopTimer = null;
+    }
+    this.ambientTier = 0;
+    if (!this.ambient) return;
+
+    const nodes = this.ambient;
+    this.ambient = null;
+    try {
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        nodes.baseGain.gain.cancelScheduledValues(now);
+        nodes.harmGain.gain.cancelScheduledValues(now);
+        nodes.baseGain.gain.setTargetAtTime(0.0001, now, 0.05);
+        nodes.harmGain.gain.setTargetAtTime(0.0001, now, 0.05);
+      }
+      setTimeout(() => {
+        try { nodes.oscRoot.stop(); } catch (_) {}
+        try { nodes.oscFifth.stop(); } catch (_) {}
+        try { nodes.oscHarm.stop(); } catch (_) {}
+        try { nodes.lfo.stop(); } catch (_) {}
+        try { nodes.filter.disconnect(); } catch (_) {}
+      }, 180);
+    } catch (_) {}
+  }
+
   /**
-   * Вычисляет панораму (-0.65..+0.65) и коэффициент глубины (0.84..1.0) по позиции на 2.5D-столе.
+   * Плавное управление фоновым эмбиент-пульсом по текущему комбо (x1: тишина, x2-x3: пульс, x4-x5: гармония).
    */
+  updateAmbient(combo = 1, active = false) {
+    const desiredTier = !this.muted && active && combo >= 2 ? Math.min(5, combo) : 0;
+    if (desiredTier === this.ambientTier) return;
+    this.ambientTier = desiredTier;
+
+    if (desiredTier === 0) {
+      if (!this.ambient || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      this.ambient.baseGain.gain.cancelScheduledValues(now);
+      this.ambient.harmGain.gain.cancelScheduledValues(now);
+      this.ambient.baseGain.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.ambient.harmGain.gain.setTargetAtTime(0.0001, now, 0.16);
+
+      if (this.ambientStopTimer) clearTimeout(this.ambientStopTimer);
+      this.ambientStopTimer = setTimeout(() => {
+        if (this.ambientTier === 0) {
+          this.stopAmbientImmediate();
+        }
+      }, 650);
+      return;
+    }
+
+    if (this.ambientStopTimer) {
+      clearTimeout(this.ambientStopTimer);
+      this.ambientStopTimer = null;
+    }
+
+    const amb = this.ensureAmbientNodes();
+    if (!amb || !this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    let baseVol = 0.024;
+    let harmVol = 0.0001;
+    let cutoff = 205;
+    let harmFreq = 220.0;
+
+    if (desiredTier === 3) {
+      baseVol = 0.031;
+      harmVol = 0.004;
+      cutoff = 220;
+      harmFreq = 220.0;
+    } else if (desiredTier === 4) {
+      baseVol = 0.034;
+      harmVol = 0.014;
+      cutoff = 285;
+      harmFreq = 220.0;
+    } else if (desiredTier >= 5) {
+      baseVol = 0.035;
+      harmVol = 0.020;
+      cutoff = 330;
+      harmFreq = 293.66;
+    }
+
+    amb.baseGain.gain.cancelScheduledValues(now);
+    amb.harmGain.gain.cancelScheduledValues(now);
+    amb.filter.frequency.cancelScheduledValues(now);
+    amb.oscHarm.frequency.cancelScheduledValues(now);
+
+    amb.baseGain.gain.setTargetAtTime(baseVol, now, 0.2);
+    amb.harmGain.gain.setTargetAtTime(harmVol, now, 0.22);
+    amb.filter.frequency.setTargetAtTime(cutoff, now, 0.22);
+    amb.oscHarm.frequency.setTargetAtTime(harmFreq, now, 0.15);
+  }
+
   spatialFromArena(x, y, w, h) {
     if (!Number.isFinite(x) || !Number.isFinite(w) || w <= 0) {
       return { pan: 0, depthGain: 1 };
     }
     const nx = Math.max(-1, Math.min(1, (x / w) * 2 - 1));
-    const ny = Number.isFinite(y) && Number.isFinite(h) && h > 0
-      ? Math.max(0, Math.min(1, y / h))
-      : 0.5;
-    // Верхняя (дальняя в 2.5D) часть стола звучит чуть мягче, передняя — ближе и плотнее
+    const ny =
+      Number.isFinite(y) && Number.isFinite(h) && h > 0
+        ? Math.max(0, Math.min(1, y / h))
+        : 0.5;
     return {
       pan: nx * 0.62,
       depthGain: 0.85 + ny * 0.17
@@ -152,7 +320,7 @@ class AudioSynthesizer {
   }
 
   playCollect(combo = 1, stepIndex = 0, spatial = {}) {
-    const idx = Math.min(PENTATONIC.length - 2, Math.max(0, (combo - 1) + (stepIndex % 3)));
+    const idx = Math.min(PENTATONIC.length - 2, Math.max(0, combo - 1 + (stepIndex % 3)));
     const baseFreq = PENTATONIC[idx];
     const fifthFreq = PENTATONIC[Math.min(PENTATONIC.length - 1, idx + 2)];
 
@@ -297,6 +465,7 @@ class AudioSynthesizer {
   }
 
   playGameOver() {
+    this.updateAmbient(1, false);
     const ctx = this.ensureContext();
     const out = this.getOutputNode();
     if (!ctx || !out) return;

@@ -6,6 +6,17 @@ export function getTodayUTC() {
   return `${year}-${month}-${day}`;
 }
 
+export function diffDaysUTC(fromDateStr, toDateStr) {
+  if (!fromDateStr || !toDateStr) return Infinity;
+  const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromDateStr);
+  const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toDateStr);
+  if (!m1 || !m2) return Infinity;
+
+  const t1 = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+  const t2 = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+  return Math.round((t2 - t1) / 86400000);
+}
+
 export function compactDateUTC(dateStr) {
   return String(dateStr || getTodayUTC()).replace(/-/g, '');
 }

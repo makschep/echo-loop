@@ -1,4 +1,5 @@
 import { APP_LINK, CONFIG, GUIDE_CARDS, SKINS } from './config.js';
+import { getLang, setLang, t } from './i18n.js';
 import { LEVELS, getLevelById } from './levels.js';
 import { compactDateUTC, getTodayUTC } from './rng.js';
 import { tg } from './telegram.js';
@@ -21,7 +22,7 @@ const STATE = {
 };
 
 const ICON_SOUND_ON = `
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
     <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
     <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
@@ -29,7 +30,7 @@ const ICON_SOUND_ON = `
 `;
 
 const ICON_SOUND_OFF = `
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
     <line x1="23" y1="9" x2="17" y2="15"></line>
     <line x1="17" y1="9" x2="23" y2="15"></line>
@@ -49,11 +50,14 @@ class EchoLoopApp {
     this.selectedLevelId = 1;
     this.postTutorialMode = 'classic';
     this.guideReturnScreen = null;
+    this.currentModalScreen = null;
 
     this.activeDateStr = null;
     this.pendingDuel = null;
     this.activeDuel = null;
     this.lastRoundSummary = null;
+    this.lastLevelRes = null;
+    this.lastEndlessRes = null;
     this.lastFrameTime = 0;
     this.toastTimer = null;
     this.calloutTimer = null;
@@ -134,6 +138,8 @@ class EchoLoopApp {
       goBest: document.getElementById('go-best'),
       goMotivation: document.getElementById('go-motivation'),
 
+      btnLangMenu: document.getElementById('btn-lang-menu'),
+      btnLangPause: document.getElementById('btn-lang-pause'),
       btnCamMenu: document.getElementById('btn-cam-menu'),
       btnCamPause: document.getElementById('btn-cam-pause'),
       btnHintsMenu: document.getElementById('btn-hints-menu'),
@@ -162,6 +168,8 @@ class EchoLoopApp {
       toast: document.getElementById('toast')
     };
 
+    this.currentModalScreen = this.dom.screenMenu;
+
     this.renderer = new Renderer(this.dom.canvas);
     this.world = new GameWorld({
       onCollect: ({ score, combo, beacons, isPurge, x, y }) =>
@@ -181,9 +189,13 @@ class EchoLoopApp {
       onGameOver: (summary) => this.handleGameOver(summary)
     });
 
-    this.input = new InputController(this.dom.canvas, () => {
-      this.dom.touchHint.classList.add('hidden');
-    });
+    this.input = new InputController(
+      this.dom.canvas,
+      () => {
+        this.dom.touchHint.classList.add('hidden');
+      },
+      (action) => this.handleKeyboardShortcut(action)
+    );
 
     this.loop = this.loop.bind(this);
   }
@@ -191,6 +203,8 @@ class EchoLoopApp {
   async boot() {
     tg.init();
     const saved = await storage.load();
+
+    setLang(saved.lang);
     audio.setMuted(saved.muted);
     this.renderer.setCamera25D(saved.camera25d, true);
     this.selectedLevelId = saved.unlockedLevel || 1;
@@ -213,10 +227,12 @@ class EchoLoopApp {
     });
 
     this.bindUI();
+    this.applyLanguage();
     this.refreshMuteIcons();
     this.refreshCameraButtons();
     this.refreshHintsButtons();
     this.refreshMenuUI();
+    this.syncTelegramNavigation();
 
     const rect = this.renderer.arenaRect;
     this.world.reset('classic', rect.width, rect.height);
@@ -235,12 +251,168 @@ class EchoLoopApp {
       this.input.shiftTargetProportionally(rect.width / prevW, rect.height / prevH);
     }
 
-    renderHeroDiorama(this.dom.heroSphereCanvas, storage.getState().selectedSkin, performance.now());
+    renderHeroDiorama(
+      this.dom.heroSphereCanvas,
+      storage.getState().selectedSkin,
+      performance.now()
+    );
+  }
+
+  applyLanguage() {
+    document.title = t('appTitle');
+    const nodes = document.querySelectorAll('[data-i18n]');
+    for (const el of nodes) {
+      const key = el.getAttribute('data-i18n');
+      if (key) {
+        el.textContent = t(key);
+      }
+    }
+
+    const codeLabel = getLang().toUpperCase();
+    this.dom.btnLangMenu.textContent = codeLabel;
+    this.dom.btnLangPause.textContent = codeLabel;
+
+    this.refreshHintsButtons();
+    this.refreshMenuUI();
+
+    const data = storage.getState();
+    this.world.refreshLocalizedStrings(data.hintsEnabled);
+
+    if (this.currentModalScreen === this.dom.screenLevels) {
+      this.openLevelsScreen();
+    } else if (this.currentModalScreen === this.dom.screenSkins) {
+      this.openSkinsScreen();
+    } else if (this.currentModalScreen === this.dom.screenGuide) {
+      this.openGuideScreen(this.guideReturnScreen);
+    } else if (this.currentModalScreen === this.dom.screenPause) {
+      this.refreshPauseTexts();
+    } else if (
+      this.currentModalScreen === this.dom.screenGameOver &&
+      this.lastRoundSummary
+    ) {
+      this.refreshGameOverTexts();
+    }
+
+    if (this.state === STATE.PLAYING || this.state === STATE.PAUSED) {
+      this.refreshHudModeTitle();
+      this.updateHUD();
+    }
+  }
+
+  toggleLanguage() {
+    const next = getLang() === 'ru' ? 'en' : 'ru';
+    setLang(next);
+    storage.setLanguage(next);
+    audio.playUiTap();
+    tg.hapticSelection();
+    this.applyLanguage();
+  }
+
+  /**
+   * Синхронизация нативной кнопки Telegram BackButton и защиты от случайного закрытия.
+   */
+  syncTelegramNavigation() {
+    const activeRound = this.state === STATE.PLAYING || this.state === STATE.PAUSED;
+    tg.setClosingConfirmation(activeRound);
+
+    if (this.state === STATE.PLAYING && !this.currentModalScreen) {
+      tg.setBackButton(true, () => this.pauseGame());
+      return;
+    }
+
+    if (this.currentModalScreen === this.dom.screenGuide) {
+      tg.setBackButton(true, () => this.closeGuideScreen());
+      return;
+    }
+
+    if (this.state === STATE.PAUSED) {
+      tg.setBackButton(true, () => this.resumeGame());
+      return;
+    }
+
+    if (this.state === STATE.GAMEOVER) {
+      tg.setBackButton(true, () => {
+        if (this.lastRoundSummary && this.lastRoundSummary.mode === 'level') {
+          this.returnToLevels();
+        } else {
+          this.returnToMenu();
+        }
+      });
+      return;
+    }
+
+    if (
+      this.currentModalScreen === this.dom.screenLevels ||
+      this.currentModalScreen === this.dom.screenSkins ||
+      this.currentModalScreen === this.dom.screenOnboarding
+    ) {
+      tg.setBackButton(true, () => this.returnToMenu());
+      return;
+    }
+
+    tg.setBackButton(false, null);
+  }
+
+  handleKeyboardShortcut(action) {
+    if (action === 'pause') {
+      if (this.currentModalScreen === this.dom.screenGuide) {
+        audio.playUiTap();
+        this.closeGuideScreen();
+      } else if (
+        this.currentModalScreen === this.dom.screenLevels ||
+        this.currentModalScreen === this.dom.screenSkins ||
+        this.currentModalScreen === this.dom.screenOnboarding
+      ) {
+        audio.playUiTap();
+        this.returnToMenu();
+      } else if (this.state === STATE.PLAYING) {
+        audio.playUiTap();
+        this.pauseGame();
+      } else if (this.state === STATE.PAUSED) {
+        audio.playUiTap();
+        this.resumeGame();
+      } else if (this.state === STATE.GAMEOVER) {
+        audio.playUiTap();
+        if (this.lastRoundSummary && this.lastRoundSummary.mode === 'level') {
+          this.returnToLevels();
+        } else {
+          this.returnToMenu();
+        }
+      }
+      return;
+    }
+
+    if (action === 'restart') {
+      if (this.state === STATE.GAMEOVER || this.state === STATE.PAUSED) {
+        audio.playUiTap();
+        this.restartCurrentMode();
+      }
+      return;
+    }
+
+    if (action === 'enter') {
+      if (this.state === STATE.GAMEOVER && this.currentModalScreen === this.dom.screenGameOver) {
+        audio.playUiTap();
+        if (
+          this.lastRoundSummary &&
+          this.lastRoundSummary.mode === 'level' &&
+          this.lastRoundSummary.won &&
+          this.activeLevelId < LEVELS.length
+        ) {
+          const nextId = Math.min(LEVELS.length, this.activeLevelId + 1);
+          this.selectedLevelId = nextId;
+          this.startLevel(nextId);
+        } else {
+          this.restartCurrentMode();
+        }
+      }
+    }
   }
 
   bindUI() {
     const unlockAudioOnce = () => audio.unlock();
     window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+    window.addEventListener('keydown', unlockAudioOnce, { once: true });
 
     this.dom.btnAcceptDuel.addEventListener('click', () => {
       if (!this.pendingDuel) return;
@@ -283,9 +455,12 @@ class EchoLoopApp {
 
     this.dom.btnCloseSkins.addEventListener('click', () => {
       audio.playUiTap();
-      this.showScreen(this.dom.screenMenu);
-      this.refreshMenuUI();
+      this.returnToMenu();
     });
+
+    // Переключатель языка RU / EN
+    this.dom.btnLangMenu.addEventListener('click', () => this.toggleLanguage());
+    this.dom.btnLangPause.addEventListener('click', () => this.toggleLanguage());
 
     // Переключатель 2.5D / 2D
     this.dom.btnCamMenu.addEventListener('click', () => this.toggleCamera25D());
@@ -309,7 +484,7 @@ class EchoLoopApp {
 
     this.dom.btnCloseGuide.addEventListener('click', () => {
       audio.playUiTap();
-      this.showScreen(this.guideReturnScreen || this.dom.screenMenu);
+      this.closeGuideScreen();
     });
 
     this.dom.btnReplayTutorial.addEventListener('click', () => {
@@ -321,7 +496,7 @@ class EchoLoopApp {
 
     this.dom.btnCloseOnboarding.addEventListener('click', () => {
       audio.playUiTap();
-      this.showScreen(this.dom.screenMenu);
+      this.returnToMenu();
     });
 
     this.dom.btnStartTutorial.addEventListener('click', () => {
@@ -346,8 +521,7 @@ class EchoLoopApp {
 
     this.dom.btnCloseLevels.addEventListener('click', () => {
       audio.playUiTap();
-      this.refreshMenuUI();
-      this.showScreen(this.dom.screenMenu);
+      this.returnToMenu();
     });
 
     this.dom.btnLaunchLevel.addEventListener('click', () => {
@@ -426,6 +600,10 @@ class EchoLoopApp {
     });
   }
 
+  closeGuideScreen() {
+    this.showScreen(this.guideReturnScreen || this.dom.screenMenu);
+  }
+
   restartCurrentMode() {
     if (this.activeMode === 'level') {
       this.startLevel(this.activeLevelId);
@@ -472,7 +650,7 @@ class EchoLoopApp {
     this.refreshCameraButtons();
     audio.playUiTap();
     tg.hapticSelection();
-    this.showToast(next ? 'Перспектива 2.5D включена' : 'Плоский вид 2D включён');
+    this.showToast(next ? t('toastCam25D') : t('toastCam2D'));
   }
 
   refreshCameraButtons() {
@@ -492,18 +670,15 @@ class EchoLoopApp {
     audio.playUiTap();
     tg.hapticSelection();
 
-    if (!next && this.world && this.world.mode !== 'tutorial') {
-      this.world.floorTextAlpha = 0;
-    } else if (next && this.world && this.world.levelConfig && this.world.levelConfig.floorHint) {
-      this.world.floorText = `УРОВЕНЬ ${this.world.levelConfig.id} • ${this.world.levelConfig.name.toUpperCase()}`;
-      this.world.floorSubText = this.world.levelConfig.floorHint;
+    this.world.refreshLocalizedStrings(next);
+    if (next && this.world && this.world.levelConfig && this.world.levelConfig.floorHint) {
       this.world.floorTextAlpha = 0.85;
     }
   }
 
   refreshHintsButtons() {
     const on = storage.getState().hintsEnabled;
-    const label = on ? 'ПОДСК.' : 'БЕЗ ПОДСК.';
+    const label = on ? t('hintsShortOn') : t('hintsShortOff');
     this.dom.btnHintsMenu.textContent = label;
     this.dom.btnHintsPause.textContent = label;
     this.dom.btnHintsMenu.classList.toggle('on', on);
@@ -529,6 +704,7 @@ class EchoLoopApp {
   }
 
   showScreen(targetScreen) {
+    this.currentModalScreen = targetScreen || null;
     const screens = [
       this.dom.screenMenu,
       this.dom.screenOnboarding,
@@ -545,29 +721,46 @@ class EchoLoopApp {
         scr.classList.remove('active');
       }
     }
+    this.syncTelegramNavigation();
   }
 
   refreshMenuUI() {
     const data = storage.getState();
     const completed = storage.getCompletedLevelsCount();
     const totalStars = storage.getTotalStars();
+    const today = getTodayUTC();
 
     this.dom.menuLevelsProgress.textContent = `${completed}/${LEVELS.length}`;
     this.dom.menuTotalStars.textContent = `${totalStars} ★`;
     this.dom.menuBestClassic.textContent = String(data.bestClassic);
     this.dom.menuBestDaily.textContent = String(data.bestDaily);
     this.dom.menuClassicBadge.textContent =
-      data.bestClassic > 0 ? `ЛУЧШИЙ ${data.bestClassic}` : 'СТАРТ →';
-    this.dom.menuDailyDate.textContent = getTodayUTC();
+      data.bestClassic > 0
+        ? t('menuBestBadge', { score: data.bestClassic })
+        : t('menuStartArrow');
+
+    if (data.effectiveDailyStreak >= 1) {
+      this.dom.menuDailyDate.textContent = t('menuStreakBadge', {
+        n: data.effectiveDailyStreak,
+        date: today
+      });
+      this.dom.menuDailyDate.classList.add('streak-active');
+    } else {
+      this.dom.menuDailyDate.textContent = today;
+      this.dom.menuDailyDate.classList.remove('streak-active');
+    }
+
     this.dom.menuSkinCount.textContent = `${data.unlockedSkins.length} / ${SKINS.length}`;
     renderHeroDiorama(this.dom.heroSphereCanvas, data.selectedSkin, performance.now());
 
     if (this.pendingDuel) {
-      const modeName =
+      this.dom.duelInviteDesc.textContent =
         this.pendingDuel.mode === 'daily'
-          ? `Вызов дня (${this.pendingDuel.dateStr})`
-          : 'Классика';
-      this.dom.duelInviteDesc.textContent = `${modeName} • Цель: побить ${this.pendingDuel.targetScore}`;
+          ? t('duelInviteDaily', {
+              date: this.pendingDuel.dateStr,
+              score: this.pendingDuel.targetScore
+            })
+          : t('duelInviteClassic', { score: this.pendingDuel.targetScore });
       this.dom.duelInviteBanner.classList.remove('hidden');
     } else {
       this.dom.duelInviteBanner.classList.add('hidden');
@@ -577,7 +770,10 @@ class EchoLoopApp {
   openLevelsScreen() {
     const data = storage.getState();
     const totalStars = storage.getTotalStars();
-    this.dom.levelsStarsSummary.textContent = `Собрано звёзд: ${totalStars} / ${LEVELS.length * 3} ★`;
+    this.dom.levelsStarsSummary.textContent = t('levelsStarsSummary', {
+      cur: totalStars,
+      max: LEVELS.length * 3
+    });
     this.dom.levelsGrid.innerHTML = '';
 
     for (const lvl of LEVELS) {
@@ -602,7 +798,7 @@ class EchoLoopApp {
 
       const st = document.createElement('span');
       st.className = 'level-tile-stars';
-      st.textContent = unlocked ? formatStars(stars) : 'ЗАКРЫТ';
+      st.textContent = unlocked ? formatStars(stars) : t('levelLockedTile');
 
       tile.appendChild(num);
       tile.appendChild(st);
@@ -626,7 +822,10 @@ class EchoLoopApp {
     const stars = Number(data.levelStars[lvl.id]) || 0;
     const unlocked = lvl.id <= data.unlockedLevel;
 
-    this.dom.lvlDetailNum.textContent = `УРОВЕНЬ ${lvl.id} ИЗ ${LEVELS.length}`;
+    this.dom.lvlDetailNum.textContent = t('levelNumOf', {
+      id: lvl.id,
+      max: LEVELS.length
+    });
     this.dom.lvlDetailStars.textContent = formatStars(stars);
     this.dom.lvlDetailTitle.textContent = lvl.name;
     this.dom.lvlDetailSub.textContent = lvl.subtitle;
@@ -642,11 +841,12 @@ class EchoLoopApp {
     if (unlocked) {
       this.dom.btnLaunchLevel.disabled = false;
       this.dom.btnLaunchLevel.style.opacity = '1';
-      this.dom.btnLaunchLevel.textContent = stars >= 1 ? 'Переиграть уровень' : 'Запустить уровень';
+      this.dom.btnLaunchLevel.textContent =
+        stars >= 1 ? t('levelReplayBtn') : t('levelLaunchBtn');
     } else {
       this.dom.btnLaunchLevel.disabled = true;
       this.dom.btnLaunchLevel.style.opacity = '0.45';
-      this.dom.btnLaunchLevel.textContent = `Сначала пройдите уровень ${lvl.id - 1}`;
+      this.dom.btnLaunchLevel.textContent = t('levelLockedBtn', { prev: lvl.id - 1 });
     }
   }
 
@@ -721,9 +921,9 @@ class EchoLoopApp {
       const status = document.createElement('div');
       status.className = 'skin-status';
       if (selected) {
-        status.textContent = 'ВЫБРАН';
+        status.textContent = t('skinSelected');
       } else if (unlocked) {
-        status.textContent = 'ДОСТУПЕН';
+        status.textContent = t('skinAvailable');
       } else {
         status.textContent = skin.getProgress(data);
       }
@@ -748,6 +948,22 @@ class EchoLoopApp {
     this.showScreen(this.dom.screenSkins);
   }
 
+  refreshHudModeTitle() {
+    if (this.activeMode === 'tutorial') {
+      this.dom.hudMode.textContent = t('hudModeTutorial');
+    } else if (this.activeMode === 'level') {
+      const lvl = getLevelById(this.activeLevelId);
+      this.dom.hudMode.textContent = t('hudModeLevel', {
+        id: lvl.id,
+        name: lvl.name.toUpperCase()
+      });
+    } else if (this.activeMode === 'daily') {
+      this.dom.hudMode.textContent = t('hudModeDaily', { date: this.world.dateStr });
+    } else {
+      this.dom.hudMode.textContent = t('hudModeEndless');
+    }
+  }
+
   startTutorial() {
     this.activeMode = 'tutorial';
     this.activeDuel = null;
@@ -757,12 +973,13 @@ class EchoLoopApp {
     this.input.reset(this.world.player.x, this.world.player.y);
     this.input.setEnabled(true);
     audio.setSlowMo(false);
+    audio.updateAmbient(1, false);
 
     this.state = STATE.PLAYING;
     this.showScreen(null);
 
     this.dom.hud.classList.remove('hidden');
-    this.dom.hudMode.textContent = 'БЫСТРЫЙ ВВОД';
+    this.refreshHudModeTitle();
     this.dom.hudCenterBox.classList.add('hidden');
     this.dom.btnSkipTutorial.classList.remove('hidden');
     this.dom.hudEchoesBox.classList.add('hidden');
@@ -777,7 +994,7 @@ class EchoLoopApp {
     storage.setOnboardingDone();
     audio.playLevelWin();
     tg.hapticNotification('success');
-    this.showToast('Отлично! Вы готовы к 2.5D-петле');
+    this.showToast(t('toastTutorialDone'));
     this.launchSelectedEndless(this.postTutorialMode || 'classic');
   }
 
@@ -797,6 +1014,7 @@ class EchoLoopApp {
     this.input.reset(this.world.player.x, this.world.player.y);
     this.input.setEnabled(true);
     audio.setSlowMo(false);
+    audio.updateAmbient(1, true);
 
     this.state = STATE.PLAYING;
     this.showScreen(null);
@@ -805,7 +1023,7 @@ class EchoLoopApp {
     this.dom.btnSkipTutorial.classList.add('hidden');
     this.dom.hudEchoesBox.classList.remove('hidden');
     this.dom.hudCallout.classList.add('hidden');
-    this.dom.hudMode.textContent = `УР. ${lvl.id} • ${lvl.name.toUpperCase()}`;
+    this.refreshHudModeTitle();
 
     this.dom.hudCenterBox.classList.remove('hidden', 'beaten');
     this.dom.hudCenterBox.classList.add('level-goal');
@@ -838,10 +1056,14 @@ class EchoLoopApp {
         : getTodayUTC();
 
     const data = storage.getState();
+    const dailyGhost =
+      this.activeMode === 'daily' ? storage.loadDailyGhost(this.activeDateStr) : null;
+
     const rect = this.renderer.resize();
     this.world.reset(this.activeMode, rect.width, rect.height, {
       customDateStr: this.activeDateStr,
-      hintsEnabled: data.hintsEnabled
+      hintsEnabled: data.hintsEnabled,
+      dailyGhost
     });
 
     if (
@@ -851,14 +1073,13 @@ class EchoLoopApp {
       !data.focusReminderShown
     ) {
       storage.markFocusReminderShown();
-      this.world.floorText = 'ТАКТИЧЕСКИЙ СОВЕТ';
-      this.world.floorSubText = 'Отпустите палец от экрана в опасный момент для замедления 25%';
-      this.world.floorTextAlpha = 0.95;
+      this.world.showTacticalTip();
     }
 
     this.input.reset(this.world.player.x, this.world.player.y);
     this.input.setEnabled(true);
     audio.setSlowMo(false);
+    audio.updateAmbient(1, true);
 
     this.state = STATE.PLAYING;
     this.showScreen(null);
@@ -867,11 +1088,10 @@ class EchoLoopApp {
     this.dom.btnSkipTutorial.classList.add('hidden');
     this.dom.hudEchoesBox.classList.remove('hidden');
     this.dom.hudCallout.classList.add('hidden');
-    this.dom.hudMode.textContent =
-      this.activeMode === 'daily' ? `ВЫЗОВ ДНЯ • ${this.world.dateStr}` : 'НА РЕКОРД';
+    this.refreshHudModeTitle();
 
     if (data.hintsEnabled) {
-      this.dom.touchHint.textContent = 'Водите пальцем • Отпустите для замедления';
+      this.dom.touchHint.textContent = t('touchHintDefault');
       this.dom.touchHint.classList.remove('hidden');
     } else {
       this.dom.touchHint.classList.add('hidden');
@@ -888,21 +1108,28 @@ class EchoLoopApp {
     this.lastFrameTime = performance.now();
   }
 
+  refreshPauseTexts() {
+    if (this.activeMode === 'level') {
+      const lvl = getLevelById(this.activeLevelId);
+      this.dom.pauseNote.textContent = t('pauseNoteLevel', {
+        id: lvl.id,
+        name: lvl.name,
+        goal: lvl.goalText
+      });
+      this.dom.btnExitPause.textContent = t('pauseExitLevelsBtn');
+    } else {
+      this.dom.pauseNote.textContent = t('pauseNoteDefault');
+      this.dom.btnExitPause.textContent = t('pauseExitMenuBtn');
+    }
+  }
+
   pauseGame() {
     if (this.state !== STATE.PLAYING) return;
     this.state = STATE.PAUSED;
     this.input.setEnabled(false);
     audio.setSlowMo(false);
-
-    if (this.activeMode === 'level') {
-      const lvl = getLevelById(this.activeLevelId);
-      this.dom.pauseNote.textContent = `Уровень ${lvl.id} «${lvl.name}»: ${lvl.goalText}.`;
-      this.dom.btnExitPause.textContent = 'К выбору уровней';
-    } else {
-      this.dom.pauseNote.textContent = 'Траектории зафиксированы. Готовы продолжить цикл?';
-      this.dom.btnExitPause.textContent = 'В главное меню';
-    }
-
+    audio.updateAmbient(1, false);
+    this.refreshPauseTexts();
     this.showScreen(this.dom.screenPause);
   }
 
@@ -918,6 +1145,7 @@ class EchoLoopApp {
     this.state = STATE.MENU;
     this.input.setEnabled(false);
     audio.setSlowMo(false);
+    audio.updateAmbient(1, false);
     this.dom.hud.classList.add('hidden');
     this.dom.hudCallout.classList.add('hidden');
     this.dom.touchHint.classList.add('hidden');
@@ -928,6 +1156,7 @@ class EchoLoopApp {
     this.state = STATE.MENU;
     this.input.setEnabled(false);
     audio.setSlowMo(false);
+    audio.updateAmbient(1, false);
     this.dom.hud.classList.add('hidden');
     this.dom.hudCallout.classList.add('hidden');
     this.dom.touchHint.classList.add('hidden');
@@ -952,7 +1181,7 @@ class EchoLoopApp {
       this.activeDuel.beaten = true;
       audio.playDuelWin();
       tg.hapticNotification('success');
-      this.showCallout('ЦЕЛЬ ПОБИТА!');
+      this.showCallout(t('calloutDuelBeaten'));
     }
   }
 
@@ -978,7 +1207,7 @@ class EchoLoopApp {
     if (shieldJustReady) {
       audio.playShieldReady(sp);
       tg.hapticImpact('medium');
-      this.showCallout('ЭХО-ЩИТ ЗАРЯЖЕН');
+      this.showCallout(t('calloutShieldReady'));
     } else {
       audio.playGraze(sp);
       tg.hapticImpact('light');
@@ -990,21 +1219,204 @@ class EchoLoopApp {
     audio.playNeedleEye(this.getSpatial(x, y));
     tg.hapticImpact('medium');
     setTimeout(() => tg.hapticImpact('light'), 75);
-    this.showCallout('+5 ИГОЛЬНОЕ УШКО');
+    this.showCallout(t('calloutNeedleEye'));
     this.checkDuelProgress(score);
   }
 
   handleShieldBreak(x, y) {
     audio.playShieldBreak(this.getSpatial(x, y));
     tg.hapticImpact('heavy');
-    this.showCallout('ЩИТ ПОГЛОТИЛ УДАР');
+    this.showCallout(t('calloutShieldBreak'));
+  }
+
+  refreshGameOverTexts() {
+    const summary = this.lastRoundSummary;
+    if (!summary) return;
+    const updatedState = storage.getState();
+
+    if (summary.mode === 'level' && summary.won && this.lastLevelRes) {
+      const lvl = getLevelById(summary.levelId);
+      const res = this.lastLevelRes;
+      summary.levelName = lvl.name;
+
+      this.dom.goModeLabel.textContent = t('levelFloorHeader', {
+        id: lvl.id,
+        name: lvl.name.toUpperCase()
+      });
+      this.dom.goTitle.textContent =
+        lvl.id === LEVELS.length ? t('goTitleCampaignWon') : t('goTitleChapterWon');
+      this.dom.goTitle.classList.add('victory');
+
+      this.dom.goNewRecord.classList.add('hidden');
+      this.dom.goStarsPill.textContent = formatStars(summary.stars);
+      this.dom.goStarsPill.classList.remove('hidden');
+      this.dom.goScore.textContent = String(summary.score);
+
+      this.dom.goBeacons.textContent = `${summary.beacons}/${lvl.targetBeacons}`;
+      this.dom.goGrazes.textContent = String(summary.grazes);
+      this.dom.goThirdLabel.textContent = t('goMetricStars');
+      this.dom.goBest.textContent = `${res.bestStars}/3 ★`;
+
+      if (res.newlyUnlocked.length > 0) {
+        const names = res.newlyUnlocked.map((s) => `«${s.name}»`).join(', ');
+        this.dom.goUnlockBanner.textContent = t('goSkinUnlocked', { names });
+        this.dom.goUnlockBanner.classList.remove('hidden');
+      } else {
+        this.dom.goUnlockBanner.classList.add('hidden');
+      }
+
+      if (summary.stars < 3) {
+        const nextStarHint = summary.stars === 1 ? lvl.star2Desc : lvl.star3Desc;
+        this.dom.goMotivation.textContent = t('motNextStar', {
+          star: summary.stars + 1,
+          desc: nextStarHint
+        });
+      } else if (lvl.id < LEVELS.length) {
+        const nextLvl = getLevelById(lvl.id + 1);
+        this.dom.goMotivation.textContent = t('motNextLevel', {
+          id: nextLvl.id,
+          name: nextLvl.name
+        });
+      } else {
+        this.dom.goMotivation.textContent = t('motPerfectFinal');
+      }
+
+      if (lvl.id < LEVELS.length) {
+        this.dom.btnNextLevel.classList.remove('hidden');
+        this.dom.btnRestartGo.className = 'btn btn-secondary';
+        this.dom.btnRestartGo.textContent = t('goImproveStarsBtn');
+      } else {
+        this.dom.btnNextLevel.classList.add('hidden');
+        this.dom.btnRestartGo.className = 'btn btn-primary';
+        this.dom.btnRestartGo.textContent = t('goPlayAgainBtn');
+      }
+
+      this.dom.btnChallenge.classList.add('hidden');
+      this.dom.btnLevelsGo.classList.remove('hidden');
+      this.renderer.renderEchoMapPreview(this.dom.echoMapCanvas, summary);
+      return;
+    }
+
+    if (summary.mode === 'level' && !summary.won && this.lastLevelRes) {
+      const lvl = getLevelById(summary.levelId);
+      const res = this.lastLevelRes;
+      summary.levelName = lvl.name;
+
+      this.dom.goTitle.classList.remove('victory');
+      this.dom.goStarsPill.classList.add('hidden');
+      this.dom.btnNextLevel.classList.add('hidden');
+      this.dom.btnRestartGo.className = 'btn btn-primary';
+      this.dom.btnRestartGo.textContent = t('goRestartBtn');
+
+      this.dom.goModeLabel.textContent = t('levelFloorHeader', {
+        id: lvl.id,
+        name: lvl.name.toUpperCase()
+      });
+      this.dom.goTitle.textContent = t('goTitleAttemptFailed');
+      this.dom.goNewRecord.classList.add('hidden');
+      this.dom.goScore.textContent = `${summary.beacons}/${lvl.targetBeacons}`;
+      this.dom.goBeacons.textContent = `${summary.beacons}/${lvl.targetBeacons}`;
+      this.dom.goGrazes.textContent = String(summary.grazes);
+      this.dom.goThirdLabel.textContent = t('goMetricBest');
+      this.dom.goBest.textContent = `${res.bestStars}/3 ★`;
+
+      if (res.newlyUnlocked.length > 0) {
+        const names = res.newlyUnlocked.map((s) => `«${s.name}»`).join(', ');
+        this.dom.goUnlockBanner.textContent = t('goSkinUnlocked', { names });
+        this.dom.goUnlockBanner.classList.remove('hidden');
+      } else {
+        this.dom.goUnlockBanner.classList.add('hidden');
+      }
+
+      if (lvl.chainReaction && this.world.failReasonKey) {
+        this.dom.goMotivation.textContent = t(this.world.failReasonKey);
+      } else if (
+        lvl.requireShieldCharged &&
+        summary.beacons >= lvl.targetBeacons &&
+        summary.shieldsCharged < 1
+      ) {
+        this.dom.goMotivation.textContent = t('motNeedShield');
+      } else if (
+        lvl.requireNeedle &&
+        summary.beacons >= lvl.targetBeacons &&
+        summary.needleEyes < 1
+      ) {
+        this.dom.goMotivation.textContent = t('motNeedNeedle');
+      } else {
+        const rem = Math.max(1, lvl.targetBeacons - summary.beacons);
+        this.dom.goMotivation.textContent = t('motBeaconsLeft', { rem });
+      }
+
+      this.dom.btnChallenge.classList.add('hidden');
+      this.dom.btnLevelsGo.classList.remove('hidden');
+      this.renderer.renderEchoMapPreview(this.dom.echoMapCanvas, summary);
+      return;
+    }
+
+    if (this.lastEndlessRes) {
+      const result = this.lastEndlessRes;
+      this.dom.goTitle.classList.remove('victory');
+      this.dom.goStarsPill.classList.add('hidden');
+      this.dom.btnNextLevel.classList.add('hidden');
+      this.dom.btnRestartGo.className = 'btn btn-primary';
+      this.dom.btnRestartGo.textContent = t('goRestartBtn');
+
+      this.dom.goModeLabel.textContent =
+        summary.mode === 'daily'
+          ? t('hudModeDaily', { date: summary.dateStr })
+          : t('hudModeEndless');
+      this.dom.goTitle.textContent =
+        this.activeDuel && this.activeDuel.beaten
+          ? t('goTitleDuelWon')
+          : t('goTitleLoopClosed');
+      if (this.activeDuel && this.activeDuel.beaten) {
+        this.dom.goTitle.classList.add('victory');
+      }
+
+      this.dom.goScore.textContent = String(summary.score);
+      this.dom.goBeacons.textContent = String(summary.beacons);
+      this.dom.goGrazes.textContent = String(summary.grazes);
+      this.dom.goThirdLabel.textContent = t('goMetricBest');
+      this.dom.goBest.textContent = String(result.bestScore);
+
+      if (result.isNewRecord) {
+        this.dom.goNewRecord.classList.remove('hidden');
+      } else {
+        this.dom.goNewRecord.classList.add('hidden');
+      }
+
+      if (result.newlyUnlocked.length > 0) {
+        const names = result.newlyUnlocked.map((s) => `«${s.name}»`).join(', ');
+        this.dom.goUnlockBanner.textContent = t('goSkinUnlocked', { names });
+        this.dom.goUnlockBanner.classList.remove('hidden');
+      } else {
+        this.dom.goUnlockBanner.classList.add('hidden');
+      }
+
+      this.dom.goMotivation.textContent = this.buildEndlessMotivationLine(
+        summary,
+        result.bestScore,
+        updatedState
+      );
+
+      this.dom.btnChallenge.classList.remove('hidden');
+      this.dom.btnLevelsGo.classList.add('hidden');
+      this.dom.btnChallenge.textContent =
+        this.activeDuel && this.activeDuel.beaten
+          ? t('goReplyChallengeBtn')
+          : t('goChallengeBtn');
+
+      this.renderer.renderEchoMapPreview(this.dom.echoMapCanvas, summary);
+    }
   }
 
   handleLevelWin(summary) {
     this.state = STATE.GAMEOVER;
     this.input.setEnabled(false);
     audio.setSlowMo(false);
+    audio.updateAmbient(1, false);
     this.lastRoundSummary = summary;
+    this.lastEndlessRes = null;
 
     audio.playLevelWin();
     tg.hapticNotification('success');
@@ -1013,8 +1425,7 @@ class EchoLoopApp {
     this.dom.hudCallout.classList.add('hidden');
     this.dom.touchHint.classList.add('hidden');
 
-    const lvl = getLevelById(summary.levelId);
-    const res = storage.recordLevelResult({
+    this.lastLevelRes = storage.recordLevelResult({
       levelId: summary.levelId,
       won: true,
       stars: summary.stars,
@@ -1022,96 +1433,51 @@ class EchoLoopApp {
       usedSlowMo: summary.usedSlowMo
     });
 
-    this.dom.goModeLabel.textContent = `УРОВЕНЬ ${lvl.id} • ${lvl.name.toUpperCase()}`;
-    this.dom.goTitle.textContent =
-      lvl.id === LEVELS.length ? 'КАМПАНИЯ ПРОЙДЕНА!' : 'ГЛАВА ПРОЙДЕНА!';
-    this.dom.goTitle.classList.add('victory');
-
-    this.dom.goNewRecord.classList.add('hidden');
-    this.dom.goStarsPill.textContent = formatStars(summary.stars);
-    this.dom.goStarsPill.classList.remove('hidden');
-    this.dom.goScore.textContent = String(summary.score);
-
-    this.dom.goBeacons.textContent = `${summary.beacons}/${lvl.targetBeacons}`;
-    this.dom.goGrazes.textContent = String(summary.grazes);
-    this.dom.goThirdLabel.textContent = 'ЗВЁЗДЫ';
-    this.dom.goBest.textContent = `${res.bestStars}/3 ★`;
-
-    if (res.newlyUnlocked.length > 0) {
-      const names = res.newlyUnlocked.map((s) => `«${s.name}»`).join(', ');
-      this.dom.goUnlockBanner.textContent = `Открыт новый материал: ${names}`;
-      this.dom.goUnlockBanner.classList.remove('hidden');
-    } else {
-      this.dom.goUnlockBanner.classList.add('hidden');
-    }
-
-    if (summary.stars < 3) {
-      const nextStarHint = summary.stars === 1 ? lvl.star2Desc : lvl.star3Desc;
-      this.dom.goMotivation.textContent = `На ${summary.stars + 1}★: ${nextStarHint}`;
-    } else if (lvl.id < LEVELS.length) {
-      const nextLvl = getLevelById(lvl.id + 1);
-      this.dom.goMotivation.textContent = `Далее — Уровень ${nextLvl.id}: «${nextLvl.name}»`;
-    } else {
-      this.dom.goMotivation.textContent = 'Идеальное мастерство 3★ в финале Абсолютной петли!';
-    }
-
-    if (lvl.id < LEVELS.length) {
-      this.dom.btnNextLevel.classList.remove('hidden');
-      this.dom.btnRestartGo.className = 'btn btn-secondary';
-      this.dom.btnRestartGo.textContent = 'Улучшить звёзды';
-    } else {
-      this.dom.btnNextLevel.classList.add('hidden');
-      this.dom.btnRestartGo.className = 'btn btn-primary';
-      this.dom.btnRestartGo.textContent = 'Сыграть снова';
-    }
-
-    this.dom.btnChallenge.classList.add('hidden');
-    this.dom.btnLevelsGo.classList.remove('hidden');
-
-    this.renderer.renderEchoMapPreview(this.dom.echoMapCanvas, summary);
+    this.refreshGameOverTexts();
     this.showScreen(this.dom.screenGameOver);
   }
 
   buildEndlessMotivationLine(summary, bestScore, stateData) {
     if (this.activeDuel && !this.activeDuel.beaten) {
       const diff = this.activeDuel.targetScore + 1 - summary.score;
-      return `До победы в вызове не хватило ${diff} очк.`;
+      return t('motDuelShort', { diff });
     }
 
     const recordGap = bestScore - summary.score;
     if (recordGap > 0 && recordGap <= 5) {
-      return `До нового рекорда не хватило ${recordGap} очк.`;
+      return t('motRecordShort', { gap: recordGap });
     }
 
     const maxBest = Math.max(stateData.bestClassic, stateData.bestDailyEver);
     if (!stateData.unlockedSkins.includes('titanium')) {
       const rem = Math.max(1, 10 - summary.score);
-      return `До материала «Шлифованный титан» — рекорд 10 (ещё ${rem} очк.)`;
+      return t('motSkinTitanium', { rem });
     }
     if (!stateData.unlockedSkins.includes('cobalt')) {
       const rem = Math.max(1, 15 - stateData.totalGrazes);
-      return `Ещё ${rem} Graze до материала «Анодированный кобальт»`;
+      return t('motSkinCobalt', { rem });
     }
     if (!stateData.unlockedSkins.includes('lacquer') && summary.mode === 'daily') {
       const rem = Math.max(1, 15 - summary.score);
-      return `Ещё ${rem} очк. в «Вызове дня» до материала «Красный лак»`;
+      return t('motSkinLacquerDaily', { rem });
     }
     if (!stateData.unlockedSkins.includes('obsidian')) {
       const rem = Math.max(1, 25 - Math.max(maxBest, summary.score));
-      return `До материала «Обсидиан» — рекорд 25 (ещё ${rem} очк.)`;
+      return t('motSkinObsidian', { rem });
     }
     if (!stateData.unlockedSkins.includes('quartz')) {
       const done = storage.getCompletedLevelsCount();
-      return `Кампания: пройдено ${done}/15 глав до материала «Кварцевый монолит»`;
+      return t('motSkinQuartz', { done });
     }
 
-    return `Следующий ориентир: ${bestScore + 1} очк.`;
+    return t('motNextMilestone', { target: bestScore + 1 });
   }
 
   handleGameOver(summary) {
     this.state = STATE.GAMEOVER;
     this.input.setEnabled(false);
     audio.setSlowMo(false);
+    audio.updateAmbient(1, false);
     this.lastRoundSummary = summary;
 
     audio.playGameOver();
@@ -1120,117 +1486,33 @@ class EchoLoopApp {
     this.dom.hud.classList.add('hidden');
     this.dom.hudCallout.classList.add('hidden');
     this.dom.touchHint.classList.add('hidden');
-    this.dom.goTitle.classList.remove('victory');
-    this.dom.goStarsPill.classList.add('hidden');
-    this.dom.btnNextLevel.classList.add('hidden');
-    this.dom.btnRestartGo.className = 'btn btn-primary';
-    this.dom.btnRestartGo.textContent = 'Заново';
 
     if (summary.mode === 'level') {
-      const lvl = getLevelById(summary.levelId);
-      const res = storage.recordLevelResult({
+      this.lastEndlessRes = null;
+      this.lastLevelRes = storage.recordLevelResult({
         levelId: summary.levelId,
         won: false,
         stars: 0,
         grazes: summary.grazes,
         usedSlowMo: summary.usedSlowMo
       });
-
-      this.dom.goModeLabel.textContent = `УРОВЕНЬ ${lvl.id} • ${lvl.name.toUpperCase()}`;
-      this.dom.goTitle.textContent = 'ПОПЫТКА ПРЕРВАНА';
-      this.dom.goNewRecord.classList.add('hidden');
-      this.dom.goScore.textContent = `${summary.beacons}/${lvl.targetBeacons}`;
-      this.dom.goBeacons.textContent = `${summary.beacons}/${lvl.targetBeacons}`;
-      this.dom.goGrazes.textContent = String(summary.grazes);
-      this.dom.goThirdLabel.textContent = 'ЛУЧШИЙ';
-      this.dom.goBest.textContent = `${res.bestStars}/3 ★`;
-
-      if (res.newlyUnlocked.length > 0) {
-        const names = res.newlyUnlocked.map((s) => `«${s.name}»`).join(', ');
-        this.dom.goUnlockBanner.textContent = `Открыт новый материал: ${names}`;
-        this.dom.goUnlockBanner.classList.remove('hidden');
-      } else {
-        this.dom.goUnlockBanner.classList.add('hidden');
-      }
-
-      if (summary.failReason) {
-        this.dom.goMotivation.textContent = summary.failReason;
-      } else if (
-        lvl.requireShieldCharged &&
-        summary.beacons >= lvl.targetBeacons &&
-        summary.shieldsCharged < 1
-      ) {
-        this.dom.goMotivation.textContent = 'Не хватило заряда Эхо-щита (нужно 3 Graze)';
-      } else if (
-        lvl.requireNeedle &&
-        summary.beacons >= lvl.targetBeacons &&
-        summary.needleEyes < 1
-      ) {
-        this.dom.goMotivation.textContent = 'Для победы нужно выполнить 1 «Игольное ушко»';
-      } else {
-        const rem = Math.max(1, lvl.targetBeacons - summary.beacons);
-        this.dom.goMotivation.textContent = `До завершения главы осталось собрать ${rem} маяк.`;
-      }
-
-      this.dom.btnChallenge.classList.add('hidden');
-      this.dom.btnLevelsGo.classList.remove('hidden');
-      this.renderer.renderEchoMapPreview(this.dom.echoMapCanvas, summary);
+      this.refreshGameOverTexts();
       this.showScreen(this.dom.screenGameOver);
       return;
     }
 
-    const result = storage.recordGameResult({
+    this.lastLevelRes = null;
+    this.lastEndlessRes = storage.recordGameResult({
       mode: summary.mode,
       score: summary.score,
       grazes: summary.grazes,
       dateStr: summary.dateStr,
-      usedSlowMo: summary.usedSlowMo
+      usedSlowMo: summary.usedSlowMo,
+      ghostFlatPoints: summary.ghostFlatPoints,
+      ghostStepSec: summary.ghostStepSec
     });
 
-    const updatedState = storage.getState();
-
-    this.dom.goModeLabel.textContent =
-      summary.mode === 'daily' ? `ВЫЗОВ ДНЯ • ${summary.dateStr}` : 'НА РЕКОРД';
-    this.dom.goTitle.textContent =
-      this.activeDuel && this.activeDuel.beaten ? 'ВЫЗОВ ПОБИТ!' : 'ПЕТЛЯ ЗАМКНУЛАСЬ';
-    if (this.activeDuel && this.activeDuel.beaten) {
-      this.dom.goTitle.classList.add('victory');
-    }
-
-    this.dom.goScore.textContent = String(summary.score);
-    this.dom.goBeacons.textContent = String(summary.beacons);
-    this.dom.goGrazes.textContent = String(summary.grazes);
-    this.dom.goThirdLabel.textContent = 'ЛУЧШИЙ';
-    this.dom.goBest.textContent = String(result.bestScore);
-
-    if (result.isNewRecord) {
-      this.dom.goNewRecord.classList.remove('hidden');
-    } else {
-      this.dom.goNewRecord.classList.add('hidden');
-    }
-
-    if (result.newlyUnlocked.length > 0) {
-      const names = result.newlyUnlocked.map((s) => `«${s.name}»`).join(', ');
-      this.dom.goUnlockBanner.textContent = `Открыт новый материал: ${names}`;
-      this.dom.goUnlockBanner.classList.remove('hidden');
-    } else {
-      this.dom.goUnlockBanner.classList.add('hidden');
-    }
-
-    this.dom.goMotivation.textContent = this.buildEndlessMotivationLine(
-      summary,
-      result.bestScore,
-      updatedState
-    );
-
-    this.dom.btnChallenge.classList.remove('hidden');
-    this.dom.btnLevelsGo.classList.add('hidden');
-    this.dom.btnChallenge.textContent =
-      this.activeDuel && this.activeDuel.beaten
-        ? 'Отправить ответку'
-        : 'Бросить вызов другу';
-
-    this.renderer.renderEchoMapPreview(this.dom.echoMapCanvas, summary);
+    this.refreshGameOverTexts();
     this.showScreen(this.dom.screenGameOver);
   }
 
@@ -1251,11 +1533,13 @@ class EchoLoopApp {
     const duelUrl = this.buildDuelLink(summary);
     const isReply = Boolean(this.activeDuel && this.activeDuel.beaten);
     const modeLabel =
-      summary.mode === 'daily' ? `в Вызове дня (${summary.dateStr})` : 'в Эхо-петле 2.5D';
+      summary.mode === 'daily'
+        ? t('shareDuelModeDaily', { date: summary.dateStr })
+        : t('shareDuelModeEndless');
 
     const text = isReply
-      ? `Твой счёт побит! Мой результат ${modeLabel}: ${summary.score}. Попробуй обойти:`
-      : `Мой счёт ${modeLabel}: ${summary.score}. Сможешь побить на той же арене?`;
+      ? t('shareDuelReplyText', { mode: modeLabel, score: summary.score })
+      : t('shareDuelInviteText', { mode: modeLabel, score: summary.score });
 
     if (tg.openTelegramShare(duelUrl, text)) {
       return;
@@ -1264,7 +1548,7 @@ class EchoLoopApp {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Эхо-петля — Вызов',
+          title: t('shareDuelTitle'),
           text: `${text}\n${duelUrl}`
         });
         return;
@@ -1276,12 +1560,12 @@ class EchoLoopApp {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(`${text}\n${duelUrl}`);
-        this.showToast('Ссылка-вызов скопирована');
+        this.showToast(t('toastChallengeCopied'));
         return;
       }
     } catch (_) {}
 
-    this.showToast('Скопируйте ссылку: ' + duelUrl);
+    this.showToast(t('toastCopyPrompt', { url: duelUrl }));
   }
 
   async shareEchoMap() {
@@ -1289,14 +1573,25 @@ class EchoLoopApp {
     if (!summary) return;
 
     const shareUrl = this.buildDuelLink(summary);
-    let modeTitle = 'На рекорд';
+    let modeTitle = t('shareMapModeEndless');
     if (summary.mode === 'daily') {
-      modeTitle = `Вызов дня (${summary.dateStr})`;
+      modeTitle = t('shareMapModeDaily', { date: summary.dateStr });
     } else if (summary.mode === 'level') {
-      modeTitle = `Уровень ${summary.levelId} «${summary.levelName}» ${summary.won ? formatStars(summary.stars) : ''}`;
+      const lvl = getLevelById(summary.levelId);
+      modeTitle = t('shareMapModeLevel', {
+        id: lvl.id,
+        name: lvl.name,
+        stars: summary.won ? formatStars(summary.stars) : ''
+      });
     }
 
-    const shareText = `Эхо-петля 2.5D — ${modeTitle}\nСчёт: ${summary.score} | Маяки: ${summary.beacons} | Graze: ${summary.grazes}\nИграть: ${shareUrl}`;
+    const shareText = t('shareMapBody', {
+      mode: modeTitle,
+      score: summary.score,
+      beacons: summary.beacons,
+      grazes: summary.grazes,
+      url: shareUrl
+    });
 
     const blob = await this.renderer.generateEchoMapBlob(summary);
     if (blob) {
@@ -1306,7 +1601,7 @@ class EchoLoopApp {
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
-            title: 'Эхо-петля 2.5D — Карта эха',
+            title: t('shareMapTitle'),
             text: shareText,
             files: [file]
           });
@@ -1331,12 +1626,12 @@ class EchoLoopApp {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(shareText);
-        this.showToast('Карта сохранена, ссылка скопирована');
+        this.showToast(t('toastMapSavedCopied'));
         return;
       }
     } catch (_) {}
 
-    this.showToast('Карта эха сохранена в PNG');
+    this.showToast(t('toastMapSaved'));
   }
 
   showToast(message) {
@@ -1371,7 +1666,7 @@ class EchoLoopApp {
 
     const charge = this.world.hasShield ? CONFIG.shieldGrazesRequired : this.world.shieldCharge;
     this.dom.hudShieldLabel.textContent = this.world.hasShield
-      ? 'ЩИТ'
+      ? t('hudShieldReady')
       : `${charge}/${CONFIG.shieldGrazesRequired}`;
     this.dom.hudShield.classList.toggle('ready', this.world.hasShield);
 
@@ -1381,16 +1676,23 @@ class EchoLoopApp {
 
     if (this.activeMode === 'level' && this.world.levelConfig) {
       const lvl = this.world.levelConfig;
-      const pct = Math.min(100, (this.world.beaconsCollected / Math.max(1, lvl.targetBeacons)) * 100);
+      const pct = Math.min(
+        100,
+        (this.world.beaconsCollected / Math.max(1, lvl.targetBeacons)) * 100
+      );
       this.dom.hudCenterBar.style.width = `${pct.toFixed(1)}%`;
 
       let extraReq = '';
       if (lvl.requireShieldCharged && this.world.shieldsChargedTotal < 1) {
-        extraReq = ' • ЩИТ 0/1';
+        extraReq = t('hudExtraShield');
       } else if (lvl.requireNeedle && this.world.needleEyesTotal < 1) {
-        extraReq = ' • УШКО 0/1';
+        extraReq = t('hudExtraNeedle');
       }
-      this.dom.hudCenterText.textContent = `МАЯКИ ${Math.min(this.world.beaconsCollected, lvl.targetBeacons)}/${lvl.targetBeacons}${extraReq}`;
+      this.dom.hudCenterText.textContent = t('hudBeaconsGoal', {
+        cur: Math.min(this.world.beaconsCollected, lvl.targetBeacons),
+        max: lvl.targetBeacons,
+        extra: extraReq
+      });
     } else if (this.activeDuel) {
       const targetToBeat = this.activeDuel.targetScore + 1;
       const pct = Math.min(100, (this.world.score / Math.max(1, targetToBeat)) * 100);
@@ -1398,10 +1700,12 @@ class EchoLoopApp {
 
       if (this.activeDuel.beaten) {
         this.dom.hudCenterBox.classList.add('beaten');
-        this.dom.hudCenterText.textContent = 'ЦЕЛЬ ПОБИТА!';
+        this.dom.hudCenterText.textContent = t('hudDuelBeaten');
       } else {
         this.dom.hudCenterBox.classList.remove('beaten');
-        this.dom.hudCenterText.textContent = `ЦЕЛЬ: ПОБИТЬ ${this.activeDuel.targetScore}`;
+        this.dom.hudCenterText.textContent = t('hudDuelGoal', {
+          score: this.activeDuel.targetScore
+        });
       }
     }
   }
@@ -1412,13 +1716,27 @@ class EchoLoopApp {
     const dt = Math.min(Math.max(0, rawDt), CONFIG.maxDeltaTime);
     const skinId = storage.getState().selectedSkin;
 
+    this.renderer.monitorFrameTime(
+      rawDt,
+      this.state === STATE.PLAYING && this.world.hasStartedMoving
+    );
+
     if (this.state === STATE.PLAYING) {
       const wantsSlowMo = this.input.isReGripping();
       const bounds = this.world.getActiveBounds();
       this.input.setPerspectiveCompensation(this.renderer.camera.getInputYCompensation());
       this.input.update(dt, this.world.player, bounds, this.world.pillars);
-      this.world.update(dt, wantsSlowMo, this.input.totalDragDistance);
+      this.world.update(
+        dt,
+        wantsSlowMo,
+        this.input.totalDragDistance,
+        this.input.hasMovedInRound
+      );
       audio.setSlowMo(this.world.isSlowMo);
+      audio.updateAmbient(
+        this.world.combo,
+        this.world.hasStartedMoving && this.activeMode !== 'tutorial'
+      );
       this.updateHUD();
     } else {
       this.world.updateArenaSpring(dt);

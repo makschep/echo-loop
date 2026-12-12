@@ -4,10 +4,15 @@ class TelegramAdapter {
   constructor() {
     this.webapp = null;
     this.isTelegram = false;
+    this.backHandler = null;
+    this.backBound = false;
   }
 
   init() {
-    const wa = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    const wa =
+      typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp
+        ? window.Telegram.WebApp
+        : null;
     const hasContext = Boolean(wa && typeof wa.initData === 'string' && wa.initData.length > 0);
 
     this.webapp = wa;
@@ -49,7 +54,7 @@ class TelegramAdapter {
   }
 
   syncSafeArea() {
-    if (!this.webapp) return;
+    if (!this.webapp || typeof document === 'undefined') return;
     const root = document.documentElement;
     const safe = this.webapp.safeAreaInset || {};
     const contentSafe = this.webapp.contentSafeAreaInset || {};
@@ -65,6 +70,55 @@ class TelegramAdapter {
     if (right > 0) root.style.setProperty('--safe-right', `${right}px`);
   }
 
+  getLanguageCode() {
+    try {
+      const code = this.webapp?.initDataUnsafe?.user?.language_code;
+      return typeof code === 'string' && code.length > 0 ? code : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  setBackButton(visible, handler = null) {
+    this.backHandler = visible && typeof handler === 'function' ? handler : null;
+    if (!this.isTelegram || !this.webapp || !this.webapp.BackButton) return;
+    if (typeof this.webapp.isVersionAtLeast === 'function' && !this.webapp.isVersionAtLeast('6.1')) {
+      return;
+    }
+
+    try {
+      if (!this.backBound && typeof this.webapp.BackButton.onClick === 'function') {
+        this.backBound = true;
+        this.webapp.BackButton.onClick(() => {
+          if (typeof this.backHandler === 'function') {
+            this.backHandler();
+          }
+        });
+      }
+
+      if (visible) {
+        this.webapp.BackButton.show();
+      } else {
+        this.webapp.BackButton.hide();
+      }
+    } catch (_) {}
+  }
+
+  setClosingConfirmation(enabled) {
+    if (!this.isTelegram || !this.webapp) return;
+    if (typeof this.webapp.isVersionAtLeast === 'function' && !this.webapp.isVersionAtLeast('6.2')) {
+      return;
+    }
+
+    try {
+      if (enabled && typeof this.webapp.enableClosingConfirmation === 'function') {
+        this.webapp.enableClosingConfirmation();
+      } else if (!enabled && typeof this.webapp.disableClosingConfirmation === 'function') {
+        this.webapp.disableClosingConfirmation();
+      }
+    } catch (_) {}
+  }
+
   getStartParam() {
     try {
       const tgParam = this.webapp?.initDataUnsafe?.start_param;
@@ -74,10 +128,12 @@ class TelegramAdapter {
     } catch (_) {}
 
     try {
-      const params = new URLSearchParams(window.location.search);
-      const urlParam = params.get('startapp') || params.get('tgWebAppStartParam');
-      if (typeof urlParam === 'string' && urlParam.trim().length > 0) {
-        return urlParam.trim();
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const urlParam = params.get('startapp') || params.get('tgWebAppStartParam');
+        if (typeof urlParam === 'string' && urlParam.trim().length > 0) {
+          return urlParam.trim();
+        }
       }
     } catch (_) {}
 

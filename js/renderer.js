@@ -1,39 +1,56 @@
 import { Camera25D } from './camera25d.js';
 import { CONFIG, PALETTE, getSkinById } from './config.js';
+import { t } from './i18n.js';
 import { createIdentityMat3, rollSphereMatrix } from './physics.js';
 
-export function drawEllipticalShadow(ctx, x, y, rx, ry, alpha = 0.44) {
-  if (alpha <= 0.01 || rx <= 0.5 || ry <= 0.5) return;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1, ry / rx);
+let cachedShadowSprite = null;
 
-  const grad = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
-  grad.addColorStop(0, `rgba(0, 0, 0, ${alpha.toFixed(3)})`);
-  grad.addColorStop(0.62, `rgba(0, 0, 0, ${(alpha * 0.36).toFixed(3)})`);
+function getShadowSprite() {
+  if (cachedShadowSprite) return cachedShadowSprite;
+  if (typeof document === 'undefined') return null;
+
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const sctx = c.getContext('2d');
+  const half = size * 0.5;
+
+  const grad = sctx.createRadialGradient(half, half, half * 0.08, half, half, half);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+  grad.addColorStop(0.62, 'rgba(0, 0, 0, 0.36)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(0, 0, rx, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, size, size);
+  cachedShadowSprite = c;
+  return cachedShadowSprite;
 }
 
 /**
- * Отрисовка 3D-меридиана качения на передней полусфере (без clip(), аналитическая проекция SO(3)).
+ * Отрисовка эллиптической контактной тени через предрендеренный 64x64 спрайт (0 аллокаций градиента).
  */
+export function drawEllipticalShadow(ctx, x, y, rx, ry, alpha = 0.44) {
+  if (alpha <= 0.01 || rx <= 0.5 || ry <= 0.5) return;
+  const sprite = getShadowSprite();
+  if (!sprite) return;
+
+  const prevAlpha = ctx.globalAlpha;
+  ctx.globalAlpha = prevAlpha * Math.min(1, alpha);
+  ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+  ctx.globalAlpha = prevAlpha;
+}
+
 function drawSphereRollingSeam(ctx, cx, cy, r, rotMat, cam, seamColor) {
   if (!rotMat || !seamColor || r < 5) return;
 
-  // Два ортогональных экваториальных вектора в локальном пространстве сферы
   const e1x = rotMat[0], e1y = rotMat[1], e1z = rotMat[2];
   const e2x = rotMat[3], e2y = rotMat[4], e2z = rotMat[5];
 
   const p1 = cam ? cam.projectVector(e1x, e1y, e1z) : { x: e1x, y: e1y, z: -e1z };
   const p2 = cam ? cam.projectVector(e2x, e2y, e2z) : { x: e2x, y: e2y, z: -e2z };
 
-  const steps = 28;
+  const steps = 26;
   const rad = r * 0.94;
   ctx.save();
   ctx.strokeStyle = seamColor;
@@ -49,7 +66,7 @@ function drawSphereRollingSeam(ctx, cx, cy, r, rotMat, cam, seamColor) {
 
     const nx = p1.x * c + p2.x * s;
     const ny = p1.y * c + p2.y * s;
-    const nz = p1.z * c + p2.z * s; // В пространстве камеры: nz < 0 означает видимую переднюю полусферу
+    const nz = p1.z * c + p2.z * s;
 
     if (nz <= 0.04) {
       const sx = cx + nx * rad;
@@ -87,12 +104,10 @@ export function drawTactileSphere(
     ctx.globalAlpha = alpha;
   }
 
-  // 1. Встроенная контактная тень (для UI-превью; на 2.5D-арене тени проецируются отдельно на пол z=0)
   if (drawOwnShadow) {
-    drawEllipticalShadow(ctx, x + r * 0.28, y + r * 0.36, r * 1.18, r * 1.05, 0.44 * alpha);
+    drawEllipticalShadow(ctx, x + r * 0.28, y + r * 0.36, r * 1.18, r * 1.05, 0.44);
   }
 
-  // 2. Объёмное тело сферы со смещённым верхне-левым студийным источником света
   const gx = x - r * 0.36;
   const gy = y - r * 0.38;
   const bodyGrad = ctx.createRadialGradient(gx, gy, r * 0.08, x, y, r * 1.04);
@@ -105,12 +120,10 @@ export function drawTactileSphere(
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // 3. 3D-шов качения сферы по поверхности
   if (options.rotMat && material.seam) {
     drawSphereRollingSeam(ctx, x, y, r, options.rotMat, options.cam || null, material.seam);
   }
 
-  // 4. Деликатный блик лака / металла
   if (material.specular) {
     const hx = x - r * 0.34;
     const hy = y - r * 0.35;
@@ -124,7 +137,6 @@ export function drawTactileSphere(
     ctx.fill();
   }
 
-  // 5. Основной направленный контровой свет (rim light) по вектору движения
   const len = Math.hypot(rimDirX, rimDirY) || 1;
   const dx = (rimDirX / len) * r;
   const dy = (rimDirY / len) * r;
@@ -140,7 +152,6 @@ export function drawTactileSphere(
   ctx.arc(x, y, r - rimWidth * 0.5, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 6. Динамический 3D-отсвет от ближайшего парящего маяка
   const pl = options.pointLight;
   if (pl && pl.intensity > 0.03) {
     const ang = Math.atan2(pl.dirY, pl.dirX);
@@ -159,7 +170,7 @@ export function drawTactileSphere(
 
 export function renderSkinPreview(canvas, skinId) {
   if (!canvas) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cssW = canvas.clientWidth || Number(canvas.getAttribute('width')) || 44;
   const cssH = canvas.clientHeight || Number(canvas.getAttribute('height')) || 44;
 
@@ -178,7 +189,6 @@ export function renderSkinPreview(canvas, skinId) {
   });
 }
 
-// Состояние живой 2.5D-диорамы в главном меню
 const heroState = {
   rot: createIdentityMat3(),
   lastTime: 0
@@ -186,8 +196,8 @@ const heroState = {
 
 export function renderHeroDiorama(canvas, skinId, nowMs = 0) {
   if (!canvas) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const w = canvas.clientWidth || Number(canvas.getAttribute('width')) || 104;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth || Number(canvas.getAttribute('width')) || 108;
   const h = canvas.clientHeight || Number(canvas.getAttribute('height')) || 88;
 
   const targetW = Math.round(w * dpr);
@@ -201,17 +211,16 @@ export function renderHeroDiorama(canvas, skinId, nowMs = 0) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const t = nowMs * 0.001;
+  const tSec = nowMs * 0.001;
   const dt = Math.min(0.05, Math.max(0, (nowMs - heroState.lastTime) * 0.001));
   heroState.lastTime = nowMs;
-  rollSphereMatrix(heroState.rot, dt * 16, Math.sin(t * 0.9) * dt * 7, 18);
+  rollSphereMatrix(heroState.rot, dt * 16, Math.sin(tSec * 0.9) * dt * 7, 18);
 
   const cx = w * 0.5;
   const cy = h * 0.58;
   const rx = w * 0.43;
   const ry = h * 0.23;
 
-  // 1. 2.5D пьедестал-плита с толщиной
   ctx.fillStyle = '#0c0e12';
   ctx.beginPath();
   ctx.ellipse(cx, cy + 5, rx, ry, 0, 0, Math.PI * 2);
@@ -229,17 +238,15 @@ export function renderHeroDiorama(canvas, skinId, nowMs = 0) {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Внутреннее перспективное кольцо пьедестала
   ctx.strokeStyle = 'rgba(44, 229, 216, 0.16)';
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx * 0.66, ry * 0.66, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 2. Орбитальный микро-маяк, освещающий сферу в реальном времени
-  const orbAng = t * 1.35;
+  const orbAng = tSec * 1.35;
   const lx = cx + Math.cos(orbAng) * rx * 0.72;
   const lyFloor = cy + Math.sin(orbAng) * ry * 0.72;
-  const lyHover = lyFloor - 11 - Math.sin(t * 2.6) * 2;
+  const lyHover = lyFloor - 11 - Math.sin(tSec * 2.6) * 2;
   const beaconInFront = Math.sin(orbAng) >= 0;
 
   const skin = getSkinById(skinId);
@@ -264,7 +271,6 @@ export function renderHeroDiorama(canvas, skinId, nowMs = 0) {
     drawOrbitBeacon();
   }
 
-  // Тень главной сферы на пьедестале
   drawEllipticalShadow(ctx, cx + 3, cy + 1, sphereR * 1.12, sphereR * 0.56, 0.52);
 
   drawTactileSphere(ctx, sphereX, sphereY, sphereR, skin.material, 1, 0.65, 0.75, {
@@ -285,7 +291,7 @@ export function renderHeroDiorama(canvas, skinId, nowMs = 0) {
 
 export function renderGuideCardPreview(canvas, previewType, skinId = 'ceramic') {
   if (!canvas) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || Number(canvas.getAttribute('width')) || 56;
   const h = canvas.clientHeight || Number(canvas.getAttribute('height')) || 56;
 
@@ -345,9 +351,10 @@ export function renderGuideCardPreview(canvas, previewType, skinId = 'ceramic') 
     ctx.moveTo(cx, cy + 14);
     ctx.lineTo(cx, cy - 3);
     ctx.stroke();
-    drawTactileSphere(ctx, cx, cy - 4, 9.5, PALETTE.beaconPurge, 1, 0.7, 0.7, { drawOwnShadow: false });
+    drawTactileSphere(ctx, cx, cy - 4, 9.5, PALETTE.beaconPurge, 1, 0.7, 0.7, {
+      drawOwnShadow: false
+    });
   } else if (previewType === 'fast') {
-    // Мини 3D-цилиндр + янтарный клон
     const px = 17, py = 34, pr = 8, ph = 15;
     ctx.fillStyle = '#1b2029';
     ctx.beginPath();
@@ -382,9 +389,24 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.camera = new Camera25D();
+
+    this.baseDpr = 1;
+    this.dprScale = 1.0;
     this.dpr = 1;
     this.viewWidth = 360;
     this.viewHeight = 640;
+
+    // Автоадаптивный монитор времени кадра (45 кадров)
+    this.dtSamples = new Float32Array(CONFIG.fpsSampleWindow);
+    this.dtSampleIdx = 0;
+    this.dtSampleCount = 0;
+    this.dtSum = 0;
+    this.slowHoldTimer = 0;
+
+    // Переиспользуемый пул слотов для Z-сортировки без аллокаций в горячем цикле
+    this.queuePool = [];
+    this.activeQueue = [];
+    this._scratchProj = { x: 0, y: 0, scale: 1, depth: 0 };
 
     this.arenaRect = {
       left: 14,
@@ -392,20 +414,59 @@ export class Renderer {
       width: 332,
       height: 540
     };
+
+    getShadowSprite();
   }
 
   setCamera25D(enabled, instant = false) {
     this.camera.setEnabled(enabled, instant);
   }
 
+  applyCanvasResolution() {
+    this.dpr = Number((this.baseDpr * this.dprScale).toFixed(3));
+    const targetW = Math.round(this.viewWidth * this.dpr);
+    const targetH = Math.round(this.viewHeight * this.dpr);
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  }
+
+  monitorFrameTime(rawDt, isPlaying) {
+    if (!isPlaying || this.dprScale < 1.0 || rawDt <= 0 || rawDt > 0.25) return;
+
+    const win = CONFIG.fpsSampleWindow;
+    if (this.dtSampleCount < win) {
+      this.dtSamples[this.dtSampleIdx] = rawDt;
+      this.dtSum += rawDt;
+      this.dtSampleCount++;
+      this.dtSampleIdx = (this.dtSampleIdx + 1) % win;
+      return;
+    }
+
+    this.dtSum -= this.dtSamples[this.dtSampleIdx];
+    this.dtSamples[this.dtSampleIdx] = rawDt;
+    this.dtSum += rawDt;
+    this.dtSampleIdx = (this.dtSampleIdx + 1) % win;
+
+    const avgDt = this.dtSum / win;
+    if (avgDt > CONFIG.fpsDropThresholdDt) {
+      this.slowHoldTimer += rawDt;
+      if (this.slowHoldTimer >= CONFIG.fpsDropHoldTime) {
+        this.dprScale = CONFIG.adaptiveDprScale;
+        this.applyCanvasResolution();
+      }
+    } else {
+      this.slowHoldTimer = Math.max(0, this.slowHoldTimer - rawDt * 0.5);
+    }
+  }
+
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this.baseDpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxCanvasDpr);
     this.viewWidth = window.innerWidth;
     this.viewHeight = window.innerHeight;
-
-    this.canvas.width = Math.round(this.viewWidth * this.dpr);
-    this.canvas.height = Math.round(this.viewHeight * this.dpr);
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.applyCanvasResolution();
 
     const style = getComputedStyle(document.documentElement);
     const safeTop = parseFloat(style.getPropertyValue('--safe-top')) || 0;
@@ -445,8 +506,10 @@ export class Renderer {
   computeDynamicLightAt(world, x, y) {
     if (!world || !world.beacons || world.beacons.length === 0) return null;
     const maxDist = world.width * CONFIG.beaconLightRadiusRatio;
-    let best = null;
+    let bestB = null;
     let bestIntensity = 0;
+    let bestDx = 0;
+    let bestDy = 0;
 
     for (let i = 0; i < world.beacons.length; i++) {
       const b = world.beacons[i];
@@ -458,16 +521,20 @@ export class Renderer {
         const intensity = raw * raw * 0.92;
         if (intensity > bestIntensity) {
           bestIntensity = intensity;
-          best = {
-            dirX: dx,
-            dirY: dy,
-            rgb: b.isPurge ? PALETTE.beaconPurge.lightRgb : PALETTE.beaconNormal.lightRgb,
-            intensity
-          };
+          bestB = b;
+          bestDx = dx;
+          bestDy = dy;
         }
       }
     }
-    return best;
+
+    if (!bestB) return null;
+    return {
+      dirX: bestDx,
+      dirY: bestDy,
+      rgb: bestB.isPurge ? PALETTE.beaconPurge.lightRgb : PALETTE.beaconNormal.lightRgb,
+      intensity: bestIntensity
+    };
   }
 
   drawArena25D(ctx, world) {
@@ -484,30 +551,25 @@ export class Renderer {
     const rimPad = 8 * blend + 1;
     const slabDrop = -CONFIG.boardSlabThickness * blend;
 
-    // Внешние углы верхней кромки стола (z = rimH)
     const outTL = cam.project(-rimPad, -rimPad, rimH);
     const outTR = cam.project(W + rimPad, -rimPad, rimH);
     const outBR = cam.project(W + rimPad, H + rimPad, rimH);
     const outBL = cam.project(-rimPad, H + rimPad, rimH);
 
-    // Внутренние углы верхней кромки борта (z = rimH)
     const rimTL = cam.project(0, 0, rimH);
     const rimTR = cam.project(W, 0, rimH);
     const rimBR = cam.project(W, H, rimH);
     const rimBL = cam.project(0, H, rimH);
 
-    // Углы пола арены (z = 0)
     const flTL = cam.project(0, 0, 0);
     const flTR = cam.project(W, 0, 0);
     const flBR = cam.project(W, H, 0);
     const flBL = cam.project(0, H, 0);
 
-    // 1. Передняя 3D-толщина плиты стола (видна внизу трапеции)
     if (blend > 0.04) {
       const botBL = cam.project(-rimPad, H + rimPad, slabDrop);
       const botBR = cam.project(W + rimPad, H + rimPad, slabDrop);
 
-      // Мягкая тень под всей 3D-плитой
       drawEllipticalShadow(
         ctx,
         (botBL.x + botBR.x) * 0.5,
@@ -529,7 +591,6 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // 2. Пол арены (z = 0) + глубокий подпольный параллакс-слой (z = -24)
     ctx.save();
     this.traceQuad(ctx, flTL, flTR, flBR, flBL);
     ctx.clip();
@@ -541,7 +602,6 @@ export class Renderer {
     this.traceQuad(ctx, flTL, flTR, flBR, flBL);
     ctx.fill();
 
-    // Глубокая параллакс-сетка под матовым стеклом пола (z = -24px)
     if (blend > 0.05) {
       const subZ = CONFIG.subGridDepth * blend;
       ctx.strokeStyle = isSlowMo ? PALETTE.subGridSlowMo : PALETTE.subGrid;
@@ -549,24 +609,24 @@ export class Renderer {
       ctx.beginPath();
       const cols = 6;
       const rows = 9;
+      const spA = this._scratchProj;
       for (let c = 1; c < cols; c++) {
         const gx = (c / cols) * W;
-        const a = cam.project(gx, -20, subZ);
-        const b = cam.project(gx, H + 20, subZ);
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
+        cam.project(gx, -20, subZ, spA);
+        ctx.moveTo(spA.x, spA.y);
+        cam.project(gx, H + 20, subZ, spA);
+        ctx.lineTo(spA.x, spA.y);
       }
       for (let r = 1; r < rows; r++) {
         const gy = (r / rows) * H;
-        const a = cam.project(-20, gy, subZ);
-        const b = cam.project(W + 20, gy, subZ);
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
+        cam.project(-20, gy, subZ, spA);
+        ctx.moveTo(spA.x, spA.y);
+        cam.project(W + 20, gy, subZ, spA);
+        ctx.lineTo(spA.x, spA.y);
       }
       ctx.stroke();
     }
 
-    // Центральное перекрестие на самом полу (z = 0)
     const cL = cam.project(W * 0.5 - 15, H * 0.5, 0);
     const cR = cam.project(W * 0.5 + 15, H * 0.5, 0);
     const cT = cam.project(W * 0.5, H * 0.5 - 15, 0);
@@ -580,12 +640,11 @@ export class Renderer {
     ctx.lineTo(cB.x, cB.y);
     ctx.stroke();
 
-    // Динамические световые пятна на полу под парящими маяками
     if (world && world.beacons) {
       const aspect = cam.getFloorEllipseAspect();
       for (let i = 0; i < world.beacons.length; i++) {
         const b = world.beacons[i];
-        const fp = cam.project(b.x, b.y, 0);
+        const fp = cam.project(b.x, b.y, 0, this._scratchProj);
         const poolR = b.r * 4.4 * fp.scale;
         const rgb = b.isPurge ? PALETTE.beaconPurge.lightRgb : PALETTE.beaconNormal.lightRgb;
 
@@ -606,9 +665,7 @@ export class Renderer {
 
     ctx.restore();
 
-    // 3. Внутренние 3D-стенки утопленной арены (от z = rimH вниз к полу z = 0)
     if (blend > 0.04) {
-      // Дальняя верхняя стенка
       const backGrad = ctx.createLinearGradient(0, rimTL.y, 0, flTL.y);
       backGrad.addColorStop(0, PALETTE.wallBack);
       backGrad.addColorStop(1, '#0e1116');
@@ -616,24 +673,20 @@ export class Renderer {
       this.traceQuad(ctx, rimTL, rimTR, flTR, flTL);
       ctx.fill();
 
-      // Левая внутренняя стенка
       ctx.fillStyle = PALETTE.wallSide;
       this.traceQuad(ctx, rimTL, flTL, flBL, rimBL);
       ctx.fill();
 
-      // Правая внутренняя стенка
       ctx.fillStyle = '#151920';
       this.traceQuad(ctx, rimTR, rimBR, flBR, flTR);
       ctx.fill();
 
-      // Чёткий стык пола и стенок
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
       ctx.lineWidth = 1;
       this.traceQuad(ctx, flTL, flTR, flBR, flBL);
       ctx.stroke();
     }
 
-    // 4. Верхняя фаска внешнего 3D-борта (z = rimH)
     const rimGrad = ctx.createLinearGradient(0, outTL.y, 0, outBL.y);
     rimGrad.addColorStop(0, PALETTE.rimTopLight);
     rimGrad.addColorStop(1, PALETTE.rimTopDark);
@@ -651,7 +704,6 @@ export class Renderer {
     ctx.closePath();
     ctx.fill('evenodd');
 
-    // Тонкие грани кромки борта
     ctx.strokeStyle = isSlowMo ? 'rgba(44, 229, 216, 0.24)' : PALETTE.arenaBorder;
     ctx.lineWidth = 1;
     this.traceQuad(ctx, rimTL, rimTR, rimBR, rimBL);
@@ -663,7 +715,6 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // 5. Парящие тактильные угловые скобки (z = rimH + 2px)
     const m = 13;
     const len = isSlowMo ? 12 : 8.5;
     const cornerZ = rimH + 1.5 * blend;
@@ -704,7 +755,6 @@ export class Renderer {
     const i2 = cam.project(b.maxX, b.maxY, 0.2);
     const i3 = cam.project(b.minX, b.maxY, 0.2);
 
-    // Затемнение внешнего неактивного пояса пола
     ctx.save();
     ctx.fillStyle = 'rgba(7, 9, 12, 0.5)';
     ctx.beginPath();
@@ -720,7 +770,6 @@ export class Renderer {
     ctx.closePath();
     ctx.fill('evenodd');
 
-    // Объёмный силовой барьер (от z = 0 до z = 10px)
     const railZ = 10 * cam.blend;
     const t0 = cam.project(b.minX, b.minY, railZ);
     const t1 = cam.project(b.maxX, b.minY, railZ);
@@ -736,7 +785,6 @@ export class Renderer {
       this.traceQuad(ctx, i3, i0, t0, t3);
       ctx.fill();
 
-      // Угловые вертикальные стойки барьера
       ctx.strokeStyle = 'rgba(255, 176, 58, 0.55)';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
@@ -784,17 +832,18 @@ export class Renderer {
   drawPolyline25D(ctx, points, strokeStyle, lineWidth = 1.2, z = 0.4) {
     if (!points || points.length < 2) return;
     const cam = this.camera;
-    const p0 = cam.project(points[0].x, points[0].y, z);
+    const sp = this._scratchProj;
+    cam.project(points[0].x, points[0].y, z, sp);
 
     ctx.strokeStyle = strokeStyle;
     ctx.lineWidth = lineWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
+    ctx.moveTo(sp.x, sp.y);
     for (let i = 1; i < points.length; i++) {
-      const pi = cam.project(points[i].x, points[i].y, z);
-      ctx.lineTo(pi.x, pi.y);
+      cam.project(points[i].x, points[i].y, z, sp);
+      ctx.lineTo(sp.x, sp.y);
     }
     ctx.stroke();
   }
@@ -802,7 +851,8 @@ export class Renderer {
   drawProjectedFloorCircle(ctx, cx, cy, radius, z, strokeStyle, lineWidth = 1.2, dashed = false) {
     if (radius <= 0.5) return;
     const cam = this.camera;
-    const steps = 32;
+    const sp = this._scratchProj;
+    const steps = 28;
 
     ctx.save();
     ctx.strokeStyle = strokeStyle;
@@ -816,12 +866,57 @@ export class Renderer {
       const ang = (i / steps) * Math.PI * 2;
       const px = cx + Math.cos(ang) * radius;
       const py = cy + Math.sin(ang) * radius;
-      const sp = cam.project(px, py, z);
+      cam.project(px, py, z, sp);
       if (i === 0) ctx.moveTo(sp.x, sp.y);
       else ctx.lineTo(sp.x, sp.y);
     }
     ctx.closePath();
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Отрисовка полупрозрачного контурного маркера «Призрак личного рекорда дня» на полу арены.
+   */
+  drawDailyGhost25D(ctx, world) {
+    const gm = world.ghostMarker;
+    if (!gm || !gm.active || gm.alpha <= 0.02) return;
+
+    const cam = this.camera;
+    const sp = this._scratchProj;
+
+    ctx.save();
+    ctx.globalAlpha = gm.alpha;
+
+    // 3 деликатные затухающие точки следа на полу
+    ctx.fillStyle = PALETTE.dailyGhostTrail;
+    for (let i = 0; i < gm.trailCount; i++) {
+      const tp = gm.trail[i];
+      cam.project(tp.x, tp.y, 0.45, sp);
+      const rDot = Math.max(1.2, (2.6 - i * 0.55) * sp.scale);
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, rDot, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Контурное пунктирное кольцо на полу (без коллизии и без визуального шума)
+    this.drawProjectedFloorCircle(
+      ctx,
+      gm.x,
+      gm.y,
+      world.playerRadius * 0.88,
+      0.5,
+      PALETTE.dailyGhostRing,
+      1.15,
+      true
+    );
+
+    cam.project(gm.x, gm.y, 0.5, sp);
+    ctx.fillStyle = PALETTE.dailyGhostRing;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 2.0 * sp.scale, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 
@@ -863,9 +958,6 @@ export class Renderer {
     ctx.restore();
   }
 
-  /**
-   * Экструдированный 3D-цилиндр монолита (основание z = 0, вершина z = pillarHeight).
-   */
   drawPillar25D(ctx, world, p) {
     const cam = this.camera;
     const blend = cam.blend;
@@ -884,7 +976,6 @@ export class Renderer {
 
     ctx.save();
 
-    // 1. Вертикальная боковая стенка 3D-цилиндра
     if (blend > 0.03) {
       const cylGrad = ctx.createLinearGradient(baseP.x - rx0, baseP.y, baseP.x + rx0, baseP.y);
       cylGrad.addColorStop(0, PALETTE.pillar.sideLit);
@@ -900,7 +991,6 @@ export class Renderer {
       ctx.closePath();
       ctx.fill();
 
-      // Боковой контур цилиндра
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -912,7 +1002,6 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // 2. Верхняя крышка цилиндра (z = h)
     ctx.save();
     ctx.translate(topP.x, topP.y);
     ctx.scale(1, ry1 / Math.max(1, rx1));
@@ -931,14 +1020,12 @@ export class Renderer {
     ctx.lineWidth = 1.3;
     ctx.stroke();
 
-    // Гравированное внутреннее кольцо на крышке монолита
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.065)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(0, 0, rx1 * 0.58, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Рефлекс света от ближайшего маяка на фаске крышки
     if (light && light.intensity > 0.04) {
       const ang = Math.atan2(light.dirY, light.dirX);
       const rgb = light.rgb;
@@ -953,9 +1040,6 @@ export class Renderer {
     ctx.restore();
   }
 
-  /**
-   * Отрисовка парящего 3D-маяка с вертикальным лучом-привязкой к полу и комбо-дугой.
-   */
   drawBeacon25D(ctx, world, b) {
     const cam = this.camera;
     const blend = cam.blend;
@@ -967,7 +1051,6 @@ export class Renderer {
     const bodyP = cam.project(b.x, b.y, hoverZ);
     const sr = b.r * breath * bodyP.scale;
 
-    // 1. Орбита дрейфующего маяка на полу арены
     if (b.isDrifting && b.orbitRadius > 0) {
       this.drawProjectedFloorCircle(
         ctx,
@@ -980,14 +1063,18 @@ export class Renderer {
       );
     }
 
-    // 2. Проекционное целевое кольцо на полу (показывает точную точку захвата в 2.5D!)
     this.drawProjectedFloorCircle(ctx, b.x, b.y, b.r * 1.45 * breath, 0.35, mat.ring, 1.05);
 
-    // 3. Тонкий вертикальный световой стержень от пола к парящей сфере
     if (blend > 0.05) {
       const tetherGrad = ctx.createLinearGradient(floorP.x, floorP.y, bodyP.x, bodyP.y);
-      tetherGrad.addColorStop(0, b.isPurge ? 'rgba(44, 229, 216, 0.10)' : 'rgba(255, 255, 255, 0.08)');
-      tetherGrad.addColorStop(1, b.isPurge ? 'rgba(44, 229, 216, 0.55)' : 'rgba(255, 255, 255, 0.45)');
+      tetherGrad.addColorStop(
+        0,
+        b.isPurge ? 'rgba(44, 229, 216, 0.10)' : 'rgba(255, 255, 255, 0.08)'
+      );
+      tetherGrad.addColorStop(
+        1,
+        b.isPurge ? 'rgba(44, 229, 216, 0.55)' : 'rgba(255, 255, 255, 0.45)'
+      );
       ctx.strokeStyle = tetherGrad;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -995,14 +1082,12 @@ export class Renderer {
       ctx.lineTo(bodyP.x, bodyP.y);
       ctx.stroke();
 
-      // Яркая контактная точка в основании луча
       ctx.fillStyle = mat.rim;
       ctx.beginPath();
       ctx.arc(floorP.x, floorP.y, 1.9 * floorP.scale, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 4. Дуга комбо-таймера вокруг парящего маяка
     if (world.comboTimer > 0) {
       const ratio = Math.max(0, Math.min(1, world.comboTimer / CONFIG.comboWindow));
       const startAngle = -Math.PI * 0.5;
@@ -1021,7 +1106,6 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // 5. Сама парящая сфера маяка
     drawTactileSphere(ctx, bodyP.x, bodyP.y, sr, mat, 1, 0.7, 0.7, {
       drawOwnShadow: false
     });
@@ -1044,17 +1128,17 @@ export class Renderer {
     const sp = cam.project(echo.x, echo.y, centerZ);
     const sr = echo.r * sp.scale;
 
-    // 3D-шлейф из 3 точек, спускающийся по дуге позади клона
     if (!isActivating && echo.trailDots.length > 0 && finalAlpha > 0.15) {
       ctx.save();
       ctx.fillStyle = mat.trail;
+      const dotSp = this._scratchProj;
       for (let d = echo.trailDots.length - 1; d >= 0; d--) {
         const dot = echo.trailDots[d];
-        const dp = cam.project(dot.x, dot.y, (dot.z || 4) * blend);
+        cam.project(dot.x, dot.y, (dot.z || 4) * blend, dotSp);
         const dotRadius = Math.max(1.05, sr * (0.23 - d * 0.045));
         ctx.globalAlpha = finalAlpha * (0.58 - d * 0.16);
         ctx.beginPath();
-        ctx.arc(dp.x, dp.y, dotRadius, 0, Math.PI * 2);
+        ctx.arc(dotSp.x, dotSp.y, dotRadius, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -1148,40 +1232,50 @@ export class Renderer {
   renderFloorShadows25D(ctx, world) {
     const cam = this.camera;
     const aspect = cam.getFloorEllipseAspect();
+    const sp = this._scratchProj;
 
-    // 1. Тени монолитов
     for (let i = 0; i < world.pillars.length; i++) {
       const p = world.pillars[i];
-      const sp = cam.project(p.x + p.r * 0.16, p.y + p.r * 0.22, 0);
+      cam.project(p.x + p.r * 0.16, p.y + p.r * 0.22, 0, sp);
       const rx = p.r * 1.18 * sp.scale;
       drawEllipticalShadow(ctx, sp.x, sp.y, rx, rx * aspect, 0.52);
     }
 
-    // 2. Тени парящих маяков
     for (let i = 0; i < world.beacons.length; i++) {
       const b = world.beacons[i];
-      const sp = cam.project(b.x + 2, b.y + 3, 0);
+      cam.project(b.x + 2, b.y + 3, 0, sp);
       const rx = b.r * 1.15 * sp.scale;
       drawEllipticalShadow(ctx, sp.x, sp.y, rx, rx * aspect, 0.32);
     }
 
-    // 3. Контактные тени клонов
     for (let i = 0; i < world.echoes.length; i++) {
       const e = world.echoes[i];
       const alpha = (e.activationTimer > 0 ? 0.22 : 0.46) * e.lifeAlpha;
-      const sp = cam.project(e.x + e.r * 0.24, e.y + e.r * 0.32, 0);
+      cam.project(e.x + e.r * 0.24, e.y + e.r * 0.32, 0, sp);
       const rx = e.r * 1.16 * sp.scale;
       drawEllipticalShadow(ctx, sp.x, sp.y, rx, rx * aspect, alpha);
     }
 
-    // 4. Контактная тень игрока (реагирует на высоту прыжка/левитации!)
     const p = world.player;
     const lift = p.zHop + p.zFloat;
     const shadowShift = 1 + lift * 0.08;
-    const sp = cam.project(p.x + p.r * 0.24 * shadowShift, p.y + p.r * 0.32 * shadowShift, 0);
+    cam.project(p.x + p.r * 0.24 * shadowShift, p.y + p.r * 0.32 * shadowShift, 0, sp);
     const rx = p.r * (1.16 + lift * 0.025) * sp.scale;
     const sAlpha = Math.max(0.22, 0.5 - lift * 0.018);
     drawEllipticalShadow(ctx, sp.x, sp.y, rx, rx * aspect, sAlpha);
+  }
+
+  pushQueueSlot(index, type, depth, obj) {
+    let slot = this.queuePool[index];
+    if (!slot) {
+      slot = { type, depth, obj };
+      this.queuePool[index] = slot;
+    } else {
+      slot.type = type;
+      slot.depth = depth;
+      slot.obj = obj;
+    }
+    this.activeQueue[index] = slot;
   }
 
   render(world, skinId) {
@@ -1189,11 +1283,9 @@ export class Renderer {
     this.drawArena25D(ctx, world);
     if (!world) return;
 
-    // 1. Силовые 3D-борта сжатия (Уровни 11 и 15) и надписи на полу
     this.drawBreathingRails25D(ctx, world);
     this.drawFloorGuidance25D(ctx, world);
 
-    // 2. Встроенные в поверхность стола линии траекторий (z = 0.35)
     for (let i = 0; i < world.echoes.length; i++) {
       const echo = world.echoes[i];
       const baseAlpha = echo.isSentry ? 0.15 : echo.isFast ? 0.14 : 0.12;
@@ -1216,16 +1308,17 @@ export class Renderer {
       this.drawPolyline25D(ctx, world.currentPath, PALETTE.pathCurrent, 1.05, 0.35);
     }
 
-    // 3. Перспективный призрак следующей цели
+    // Призрак личного рекорда дня (в режиме Вызова дня)
+    this.drawDailyGhost25D(ctx, world);
+
     this.drawNextBeaconGhost25D(ctx, world.nextBeacon);
 
-    // 4. Объёмные волны отклика в плоскости 2.5D-стола
     for (let i = 0; i < world.rings.length; i++) {
       const ring = world.rings[i];
-      const t = Math.min(1, ring.elapsed / ring.duration);
-      const ease = 1 - (1 - t) * (1 - t);
+      const tProg = Math.min(1, ring.elapsed / ring.duration);
+      const ease = 1 - (1 - tProg) * (1 - tProg);
       const radius = ring.startR + (ring.endR - ring.startR) * ease;
-      const alpha = (1 - t) * 0.68;
+      const alpha = (1 - tProg) * 0.68;
 
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -1241,43 +1334,43 @@ export class Renderer {
       ctx.restore();
     }
 
-    // 5. Контактные тени всех объектов строго на плоскости пола (z = 0)
     this.renderFloorShadows25D(ctx, world);
 
-    // 6. Z-сортировка объёмных тел по удалённости от камеры (алгоритм художника)
+    // Z-сортировка объёмных тел через переиспользуемый пул слотов (0 аллокаций на кадр)
     const cam = this.camera;
-    const queue = [];
+    const blend = cam.blend;
+    let qCount = 0;
 
     for (let i = 0; i < world.pillars.length; i++) {
       const p = world.pillars[i];
-      const proj = cam.project(p.x, p.y, (p.h || CONFIG.pillarHeight) * 0.5 * cam.blend);
-      queue.push({ type: 'pillar', depth: proj.depth, obj: p });
+      const d = cam.projectDepth(p.x, p.y, (p.h || CONFIG.pillarHeight) * 0.5 * blend);
+      this.pushQueueSlot(qCount++, 'pillar', d, p);
     }
 
     for (let i = 0; i < world.beacons.length; i++) {
       const b = world.beacons[i];
-      const proj = cam.project(b.x, b.y, b.r * cam.blend);
-      queue.push({ type: 'beacon', depth: proj.depth, obj: b });
+      const d = cam.projectDepth(b.x, b.y, b.r * blend);
+      this.pushQueueSlot(qCount++, 'beacon', d, b);
     }
 
     for (let i = 0; i < world.echoes.length; i++) {
       const e = world.echoes[i];
-      const proj = cam.project(e.x, e.y, e.r * cam.blend);
-      queue.push({ type: 'echo', depth: proj.depth, obj: e });
+      const d = cam.projectDepth(e.x, e.y, e.r * blend);
+      this.pushQueueSlot(qCount++, 'echo', d, e);
     }
 
-    const pProj = cam.project(
+    const pDepth = cam.projectDepth(
       world.player.x,
       world.player.y,
-      (world.player.r + world.player.zHop) * cam.blend
+      (world.player.r + world.player.zHop) * blend
     );
-    queue.push({ type: 'player', depth: pProj.depth, obj: world.player });
+    this.pushQueueSlot(qCount++, 'player', pDepth, world.player);
 
-    // От дальних (+depth) к ближним (-depth)
-    queue.sort((a, b) => b.depth - a.depth);
+    this.activeQueue.length = qCount;
+    this.activeQueue.sort((a, b) => b.depth - a.depth);
 
-    for (let i = 0; i < queue.length; i++) {
-      const item = queue[i];
+    for (let i = 0; i < qCount; i++) {
+      const item = this.activeQueue[i];
       if (item.type === 'pillar') {
         this.drawPillar25D(ctx, world, item.obj);
       } else if (item.type === 'beacon') {
@@ -1290,9 +1383,6 @@ export class Renderer {
     }
   }
 
-  /**
-   * Генерация 2.5D-постера «Карта эха» на объёмной архитектурной плите.
-   */
   drawEchoMapArtwork(canvas, summary, sizePx) {
     const ctx = canvas.getContext('2d');
     canvas.width = sizePx;
@@ -1306,7 +1396,6 @@ export class Renderer {
     ctx.fillStyle = '#0e1116';
     ctx.fillRect(0, 0, sizePx, sizePx);
 
-    // Локальная 2.5D-камера постера
     const posterCam = new Camera25D();
     posterCam.setEnabled(true, true);
     const srcW = Math.max(1, summary.arenaWidth);
@@ -1318,7 +1407,7 @@ export class Renderer {
     posterCam.screenCx = sizePx * 0.5;
     posterCam.screenCy = pad + boxH * 0.49;
     posterCam.focal = sizePx * 1.65;
-    posterCam.pitch = 0.30;
+    posterCam.pitch = 0.3;
     posterCam.roll = -0.035;
     posterCam.sinPitch = Math.sin(posterCam.pitch);
     posterCam.cosPitch = Math.cos(posterCam.pitch);
@@ -1337,7 +1426,6 @@ export class Renderer {
     const bBL = posterCam.project(0, ph, -slabH);
     const bBR = posterCam.project(pw, ph, -slabH);
 
-    // Тень и передняя 3D-грань плиты на постере
     drawEllipticalShadow(
       ctx,
       sizePx * 0.5,
@@ -1354,7 +1442,6 @@ export class Renderer {
     ctx.lineWidth = Math.max(1, sizePx * 0.0018);
     ctx.stroke();
 
-    // Верхняя плоскость 2.5D-плиты
     const slabGrad = ctx.createLinearGradient(0, tTL.y, 0, tBL.y);
     slabGrad.addColorStop(0, '#13171e');
     slabGrad.addColorStop(1, '#1b202a');
@@ -1366,7 +1453,6 @@ export class Renderer {
     ctx.lineWidth = Math.max(1, sizePx * 0.0022);
     ctx.stroke();
 
-    // Тонкая сетка на плите постера
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.028)';
     ctx.lineWidth = Math.max(1, sizePx * 0.0015);
     ctx.beginPath();
@@ -1384,7 +1470,6 @@ export class Renderer {
     }
     ctx.stroke();
 
-    // Траектории раунда на 2.5D-плите
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -1411,7 +1496,6 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // Монолиты уровня (если были)
     if (Array.isArray(summary.pillars)) {
       for (const pil of summary.pillars) {
         const pp = posterCam.project(pil.x * fit, pil.y * fit, sizePx * 0.014);
@@ -1426,7 +1510,6 @@ export class Renderer {
       }
     }
 
-    // Собранные маяки с мини-лучами
     for (let i = 0; i < summary.beaconNodes.length; i++) {
       const node = summary.beaconNodes[i];
       const nf = posterCam.project(node.x * fit, node.y * fit, 0.6);
@@ -1446,7 +1529,6 @@ export class Renderer {
       ctx.fill();
     }
 
-    // Финальная точка раунда
     if (summary.crashPoint) {
       const cf = posterCam.project(summary.crashPoint.x * fit, summary.crashPoint.y * fit, 0.8);
       const ch = posterCam.project(
@@ -1474,20 +1556,23 @@ export class Renderer {
     }
     ctx.restore();
 
-    // Типографика подвала карточки
     const footerY = pad + boxH + sizePx * 0.056;
-    let modeLabel = `НА РЕКОРД • ${summary.dateStr}`;
+    let modeLabel = t('posterEndless', { date: summary.dateStr });
     if (summary.mode === 'daily') {
-      modeLabel = `ВЫЗОВ ДНЯ • ${summary.dateStr}`;
+      modeLabel = t('posterDaily', { date: summary.dateStr });
     } else if (summary.mode === 'level') {
       const starStr = summary.won ? ` • ${'★'.repeat(summary.stars)}` : '';
-      modeLabel = `УРОВЕНЬ ${summary.levelId}: ${(summary.levelName || '').toUpperCase()}${starStr}`;
+      modeLabel = t('posterLevel', {
+        id: summary.levelId,
+        name: (summary.levelName || '').toUpperCase(),
+        stars: starStr
+      });
     }
 
     ctx.fillStyle = '#f1f3f5';
     ctx.font = `800 ${Math.round(sizePx * 0.04)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText('ЭХО-ПЕТЛЯ // 2.5D', pad, footerY);
+    ctx.fillText(t('posterTitle'), pad, footerY);
 
     ctx.fillStyle = '#8e96a3';
     ctx.font = `600 ${Math.round(sizePx * 0.022)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
@@ -1501,7 +1586,7 @@ export class Renderer {
     ctx.fillStyle = '#68717d';
     ctx.font = `700 ${Math.round(sizePx * 0.02)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     ctx.fillText(
-      `МАЯКИ ${summary.beacons}  •  GRAZE ${summary.grazes}`,
+      t('posterStats', { beacons: summary.beacons, grazes: summary.grazes }),
       sizePx - pad,
       footerY + sizePx * 0.068
     );

@@ -1,20 +1,92 @@
 import { CONFIG } from './config.js';
+import { t } from './i18n.js';
 import { createRNG, getTodayUTC } from './rng.js';
 
-function smoothTrapezoidProgress(t, easeFrac = CONFIG.echoEaseFraction) {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
+function smoothTrapezoidProgress(tVal, easeFrac = CONFIG.echoEaseFraction) {
+  if (tVal <= 0) return 0;
+  if (tVal >= 1) return 1;
   const e = Math.min(0.45, Math.max(0.04, easeFrac));
   const norm = 1 - e;
 
-  if (t < e) {
-    return (0.5 * t - (e / (2 * Math.PI)) * Math.sin((Math.PI * t) / e)) / norm;
+  if (tVal < e) {
+    return (0.5 * tVal - (e / (2 * Math.PI)) * Math.sin((Math.PI * tVal) / e)) / norm;
   }
-  if (t <= 1 - e) {
-    return (t - 0.5 * e) / norm;
+  if (tVal <= 1 - e) {
+    return (tVal - 0.5 * e) / norm;
   }
-  const rem = 1 - t;
+  const rem = 1 - tVal;
   return 1 - (0.5 * rem - (e / (2 * Math.PI)) * Math.sin((Math.PI * rem) / e)) / norm;
+}
+
+/**
+ * Итеративное прореживание записанной траектории (Ramer-Douglas-Peucker)
+ * Удаляет почти коллинеарные точки с отклонением < epsilon (1.4 px), сохраняя края.
+ */
+export function simplifyPathRDP(points, epsilon = CONFIG.pathSimplifyEpsilon) {
+  const n = points ? points.length : 0;
+  if (n <= 2) return points ? points.slice() : [];
+
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+
+  const epsSq = epsilon * epsilon;
+  const stack = [0, n - 1];
+
+  while (stack.length > 0) {
+    const end = stack.pop();
+    const start = stack.pop();
+    if (end - start <= 1) continue;
+
+    const ax = points[start].x;
+    const ay = points[start].y;
+    const bx = points[end].x;
+    const by = points[end].y;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+
+    let maxDistSq = -1;
+    let index = -1;
+
+    for (let i = start + 1; i < end; i++) {
+      const px = points[i].x;
+      const py = points[i].y;
+      let distSq = 0;
+
+      if (lenSq < 1e-6) {
+        const vx = px - ax;
+        const vy = py - ay;
+        distSq = vx * vx + vy * vy;
+      } else {
+        let proj = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+        proj = proj < 0 ? 0 : proj > 1 ? 1 : proj;
+        const cx = ax + proj * dx;
+        const cy = ay + proj * dy;
+        const ex = px - cx;
+        const ey = py - cy;
+        distSq = ex * ex + ey * ey;
+      }
+
+      if (distSq > maxDistSq) {
+        maxDistSq = distSq;
+        index = i;
+      }
+    }
+
+    if (maxDistSq > epsSq && index !== -1) {
+      keep[index] = 1;
+      stack.push(start, index, index, end);
+    }
+  }
+
+  const simplified = [];
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) {
+      simplified.push({ x: points[i].x, y: points[i].y });
+    }
+  }
+  return simplified;
 }
 
 export function sampleArcPingPong(echo, motionTime) {
@@ -90,7 +162,6 @@ function buildCumulativeDistances(points) {
 }
 
 export function createIdentityMat3() {
-  // Три ортонормированных базисных вектора сферы (e1, e2, e3), слегка наклонённых для красивого старта
   return [
     0.866, 0.25, 0.433,
     -0.5, 0.433, 0.75,
@@ -98,14 +169,10 @@ export function createIdentityMat3() {
   ];
 }
 
-/**
- * Вращает 3D-матрицу ориентации сферы при качении на вектор (dx, dy) по поверхности стола (z вверх).
- */
 export function rollSphereMatrix(mat, dx, dy, radius) {
   const dist = Math.hypot(dx, dy);
   if (dist < 0.04 || radius <= 1) return;
 
-  // При движении (dx, dy) и оси Z вверх ось качения k = z_hat x v_hat = (-dy/dist, dx/dist, 0)
   const kx = -dy / dist;
   const ky = dx / dist;
   const angle = Math.min(0.65, dist / radius);
@@ -113,14 +180,12 @@ export function rollSphereMatrix(mat, dx, dy, radius) {
   const s = Math.sin(angle);
   const omc = 1 - c;
 
-  // Формула Родрига для каждого из 3 базисных векторов сферы (i = 0, 3, 6)
   for (let i = 0; i < 9; i += 3) {
     const vx = mat[i];
     const vy = mat[i + 1];
     const vz = mat[i + 2];
 
     const dot = kx * vx + ky * vy;
-    // k x v = (ky * vz, -kx * vz, kx * vy - ky * vx)
     const cx = ky * vz;
     const cy = -kx * vz;
     const cz = kx * vy - ky * vx;
@@ -130,15 +195,14 @@ export function rollSphereMatrix(mat, dx, dy, radius) {
     mat[i + 2] = vz * c + cz * s;
   }
 
-  // Быстрая ортонормализация Грама-Шмидта против накопления погрешности float
-  let l0 = Math.hypot(mat[0], mat[1], mat[2]) || 1;
+  const l0 = Math.hypot(mat[0], mat[1], mat[2]) || 1;
   mat[0] /= l0; mat[1] /= l0; mat[2] /= l0;
 
   const d01 = mat[0] * mat[3] + mat[1] * mat[4] + mat[2] * mat[5];
   mat[3] -= d01 * mat[0];
   mat[4] -= d01 * mat[1];
   mat[5] -= d01 * mat[2];
-  let l1 = Math.hypot(mat[3], mat[4], mat[5]) || 1;
+  const l1 = Math.hypot(mat[3], mat[4], mat[5]) || 1;
   mat[3] /= l1; mat[4] /= l1; mat[5] /= l1;
 
   mat[6] = mat[1] * mat[5] - mat[2] * mat[4];
@@ -184,7 +248,28 @@ export class GameWorld {
     this.shrinkRatio = 0;
     this.targetShrinkRatio = 0;
 
+    // Фаза ожидания первого касания
+    this.hasStartedMoving = false;
+
+    // «Призрак личного рекорда дня»
+    this.loadedDailyGhost = null;
+    this.recordedGhostFlat = [];
+    this.nextGhostSampleTime = 0;
+    this.ghostMarker = {
+      active: false,
+      x: 0,
+      y: 0,
+      alpha: 0,
+      trail: [
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+        { x: 0, y: 0 }
+      ],
+      trailCount: 0
+    };
+
     this.tutorialStep = 0;
+    this.floorSource = null; // 'tutorial' | 'level' | 'tip' | null
     this.floorText = '';
     this.floorSubText = '';
     this.floorTextAlpha = 0;
@@ -226,7 +311,7 @@ export class GameWorld {
 
     this.isOver = false;
     this.isVictory = false;
-    this.failReason = '';
+    this.failReasonKey = '';
   }
 
   computeRadii(w, h) {
@@ -322,6 +407,46 @@ export class GameWorld {
     for (const echo of this.echoes) {
       echo.r = this.echoRadius;
     }
+    this.updateDailyGhostPlayback();
+  }
+
+  refreshLocalizedStrings(hintsEnabled = true) {
+    if (this.floorSource === 'tutorial') {
+      if (this.tutorialStep === 1) {
+        this.floorText = t('tutStep1Title');
+        this.floorSubText = t('tutStep1Sub');
+      } else if (this.tutorialStep === 2) {
+        this.floorText = t('tutStep2Title');
+        this.floorSubText = t('tutStep2Sub');
+      } else if (this.tutorialStep === 3) {
+        this.floorText = t('tutStep3Title');
+        this.floorSubText = t('tutStep3Sub');
+      }
+    } else if (this.floorSource === 'level' && this.levelConfig) {
+      if (hintsEnabled) {
+        this.floorText = t('levelFloorHeader', {
+          id: this.levelConfig.id,
+          name: this.levelConfig.name.toUpperCase()
+        });
+        this.floorSubText = this.levelConfig.floorHint;
+      } else {
+        this.floorTextAlpha = 0;
+      }
+    } else if (this.floorSource === 'tip') {
+      if (hintsEnabled) {
+        this.floorText = t('tacticalTipTitle');
+        this.floorSubText = t('tacticalTipSub');
+      } else {
+        this.floorTextAlpha = 0;
+      }
+    }
+  }
+
+  showTacticalTip() {
+    this.floorSource = 'tip';
+    this.floorText = t('tacticalTipTitle');
+    this.floorSubText = t('tacticalTipSub');
+    this.floorTextAlpha = 0.95;
   }
 
   reset(mode, width, height, options = {}) {
@@ -362,6 +487,15 @@ export class GameWorld {
 
     this.shrinkRatio = 0;
     this.targetShrinkRatio = 0;
+    this.hasStartedMoving = false;
+
+    // Инициализация записи и воспроизведения «Призрака рекорда дня»
+    this.loadedDailyGhost = mode === 'daily' && options.dailyGhost ? options.dailyGhost : null;
+    this.recordedGhostFlat = [];
+    this.nextGhostSampleTime = 0;
+    this.ghostMarker.active = false;
+    this.ghostMarker.alpha = 0;
+    this.ghostMarker.trailCount = 0;
 
     this.score = 0;
     this.beaconsCollected = 0;
@@ -395,9 +529,10 @@ export class GameWorld {
 
     this.isOver = false;
     this.isVictory = false;
-    this.failReason = '';
+    this.failReasonKey = '';
 
     this.tutorialStep = 0;
+    this.floorSource = null;
     this.floorText = '';
     this.floorSubText = '';
     this.floorTextAlpha = 0;
@@ -423,6 +558,79 @@ export class GameWorld {
     }
 
     this.nextBeacon = this.nextSpawnedBeacon(b1.anchorX, b1.anchorY);
+    this.updateDailyGhostPlayback();
+  }
+
+  sampleDailyGhostRecord(force = false) {
+    if (this.mode !== 'daily') return;
+    if (this.recordedGhostFlat.length >= CONFIG.dailyGhostMaxPoints * 2) return;
+    if (!force && this.roundSimTime < this.nextGhostSampleTime) return;
+
+    const nx = Math.round((this.player.x / Math.max(1, this.width)) * 10000) / 10000;
+    const ny = Math.round((this.player.y / Math.max(1, this.height)) * 10000) / 10000;
+    this.recordedGhostFlat.push(nx, ny);
+    if (!force) {
+      this.nextGhostSampleTime += CONFIG.dailyGhostStepSec;
+    }
+  }
+
+  sampleGhostPointAt(simTime, out) {
+    const g = this.loadedDailyGhost;
+    if (!g || !Array.isArray(g.pts) || g.pts.length < 4) return false;
+
+    const step = g.step || CONFIG.dailyGhostStepSec;
+    const count = g.pts.length >> 1;
+    const maxTime = (count - 1) * step;
+    if (simTime > maxTime + 0.65) return false;
+
+    const clampedT = Math.max(0, Math.min(maxTime, simTime));
+    const exactIdx = clampedT / step;
+    const i0 = Math.min(count - 1, Math.floor(exactIdx));
+    const i1 = Math.min(count - 1, i0 + 1);
+    const frac = exactIdx - i0;
+
+    const x0 = g.pts[i0 * 2] * this.width;
+    const y0 = g.pts[i0 * 2 + 1] * this.height;
+    const x1 = g.pts[i1 * 2] * this.width;
+    const y1 = g.pts[i1 * 2 + 1] * this.height;
+
+    out.x = x0 + (x1 - x0) * frac;
+    out.y = y0 + (y1 - y0) * frac;
+    return true;
+  }
+
+  updateDailyGhostPlayback() {
+    const gm = this.ghostMarker;
+    const g = this.loadedDailyGhost;
+    if (this.mode !== 'daily' || !g || !Array.isArray(g.pts) || g.pts.length < 4) {
+      gm.active = false;
+      return;
+    }
+
+    const step = g.step || CONFIG.dailyGhostStepSec;
+    const count = g.pts.length >> 1;
+    const maxTime = (count - 1) * step;
+
+    if (!this.sampleGhostPointAt(this.roundSimTime, gm)) {
+      gm.active = false;
+      return;
+    }
+
+    gm.active = true;
+    if (this.roundSimTime > maxTime) {
+      gm.alpha = Math.max(0, 1 - (this.roundSimTime - maxTime) / 0.65);
+    } else {
+      gm.alpha = this.hasStartedMoving ? 1.0 : 0.55;
+    }
+
+    let tc = 0;
+    for (let k = 1; k <= 3; k++) {
+      const prevT = this.roundSimTime - k * 0.12;
+      if (prevT >= 0 && this.sampleGhostPointAt(prevT, gm.trail[tc])) {
+        tc++;
+      }
+    }
+    gm.trailCount = tc;
   }
 
   triggerPlayerHop(scale = 1.0) {
@@ -431,8 +639,9 @@ export class GameWorld {
 
   setupTutorial() {
     this.tutorialStep = 1;
-    this.floorText = 'ШАГ 1/3 • ДВИЖЕНИЕ В 2.5D';
-    this.floorSubText = 'Проведите пальцем в любом месте экрана';
+    this.floorSource = 'tutorial';
+    this.floorText = t('tutStep1Title');
+    this.floorSubText = t('tutStep1Sub');
     this.floorTextAlpha = 1;
     this.beacons = [];
     this.nextBeacon = null;
@@ -443,22 +652,22 @@ export class GameWorld {
     if (step === 2) {
       this.spawnSentry(
         {
-          x1: 0.20,
+          x1: 0.2,
           y1: 0.46,
-          x2: 0.80,
+          x2: 0.8,
           y2: 0.46,
           speed: 110,
           phase: 0
         },
         901
       );
-      this.floorText = 'ШАГ 2/3 • ПЕРЕХВАТ ВРЕМЕНИ';
-      this.floorSubText = 'Отпустите палец от экрана, чтобы замедлить эхо до 25%';
+      this.floorText = t('tutStep2Title');
+      this.floorSubText = t('tutStep2Sub');
       this.floorTextAlpha = 1;
       if (this.callbacks.onTutorialStep) this.callbacks.onTutorialStep(2);
     } else if (step === 3) {
-      this.floorText = 'ШАГ 3/3 • ПЕТЛЯ И ПАРЯЩИЕ МАЯКИ';
-      this.floorSubText = 'Соберите 2 маяка, ориентируясь по кольцам на полу';
+      this.floorText = t('tutStep3Title');
+      this.floorSubText = t('tutStep3Sub');
       this.floorTextAlpha = 1;
       const b1 = this.nextSpawnedBeacon(this.player.x, this.player.y);
       this.beacons = [b1];
@@ -498,8 +707,12 @@ export class GameWorld {
       this.comboTimer = CONFIG.comboWindow;
     }
 
+    this.floorSource = 'level';
     if (hintsEnabled && lvl.floorHint) {
-      this.floorText = `УРОВЕНЬ ${lvl.id} • ${lvl.name.toUpperCase()}`;
+      this.floorText = t('levelFloorHeader', {
+        id: lvl.id,
+        name: lvl.name.toUpperCase()
+      });
       this.floorSubText = lvl.floorHint;
       this.floorTextAlpha = 1;
     }
@@ -611,7 +824,12 @@ export class GameWorld {
     s.x = Math.max(-maxDisp, Math.min(maxDisp, s.x));
     s.y = Math.max(-maxDisp, Math.min(maxDisp, s.y));
 
-    if (Math.abs(s.x) < 0.02 && Math.abs(s.y) < 0.02 && Math.abs(s.vx) < 0.05 && Math.abs(s.vy) < 0.05) {
+    if (
+      Math.abs(s.x) < 0.02 &&
+      Math.abs(s.y) < 0.02 &&
+      Math.abs(s.vx) < 0.05 &&
+      Math.abs(s.vy) < 0.05
+    ) {
       s.x = 0;
       s.y = 0;
       s.vx = 0;
@@ -653,15 +871,18 @@ export class GameWorld {
   }
 
   buildEchoFromCurrentPath(beaconIndex) {
-    const rawPoints = this.currentPath.map((p) => ({ x: p.x, y: p.y }));
-    const last = rawPoints[rawPoints.length - 1];
+    const rawCopy = this.currentPath.map((p) => ({ x: p.x, y: p.y }));
+    const last = rawCopy[rawCopy.length - 1];
 
     if (!last || Math.hypot(this.player.x - last.x, this.player.y - last.y) > 0.5) {
-      rawPoints.push({
+      rawCopy.push({
         x: this.player.x,
         y: this.player.y
       });
     }
+
+    // Оптимизация v4.1: прореживание почти коллинеарных точек (< 1.4 px)
+    const rawPoints = simplifyPathRDP(rawCopy, CONFIG.pathSimplifyEpsilon);
 
     if (rawPoints.length === 1) {
       rawPoints.push({ x: rawPoints[0].x, y: rawPoints[0].y });
@@ -834,7 +1055,10 @@ export class GameWorld {
 
       let tooCloseToExistingBeacon = false;
       for (let b = 0; b < this.beacons.length; b++) {
-        if (Math.hypot(cx - this.beacons[b].anchorX, cy - this.beacons[b].anchorY) < minRefDist * 0.85) {
+        if (
+          Math.hypot(cx - this.beacons[b].anchorX, cy - this.beacons[b].anchorY) <
+          minRefDist * 0.85
+        ) {
           tooCloseToExistingBeacon = true;
           break;
         }
@@ -902,9 +1126,15 @@ export class GameWorld {
     const bounds = this.getActiveBounds();
     const orbitExtra = beacon.isDrifting ? beacon.orbitRadius + 4 : 0;
     const minX = bounds.minX + bounds.width * CONFIG.beaconEdgeMarginRatio + orbitExtra;
-    const maxX = Math.max(minX + 8, bounds.maxX - bounds.width * CONFIG.beaconEdgeMarginRatio - orbitExtra);
+    const maxX = Math.max(
+      minX + 8,
+      bounds.maxX - bounds.width * CONFIG.beaconEdgeMarginRatio - orbitExtra
+    );
     const minY = bounds.minY + bounds.height * CONFIG.beaconEdgeMarginRatio + orbitExtra;
-    const maxY = Math.max(minY + 8, bounds.maxY - bounds.height * CONFIG.beaconEdgeMarginRatio - orbitExtra);
+    const maxY = Math.max(
+      minY + 8,
+      bounds.maxY - bounds.height * CONFIG.beaconEdgeMarginRatio - orbitExtra
+    );
 
     beacon.anchorX = Math.min(maxX, Math.max(minX, beacon.anchorX));
     beacon.anchorY = Math.min(maxY, Math.max(minY, beacon.anchorY));
@@ -920,7 +1150,10 @@ export class GameWorld {
       const by = ay + Math.sin(beacon.orbitPhase) * beacon.orbitRadius;
       if (Math.hypot(bx - this.player.x, by - this.player.y) < minPlayerDist) return false;
       for (let b = 0; b < this.beacons.length; b++) {
-        if (this.beacons[b] !== beacon && Math.hypot(ax - this.beacons[b].anchorX, ay - this.beacons[b].anchorY) < minPlayerDist) {
+        if (
+          this.beacons[b] !== beacon &&
+          Math.hypot(ax - this.beacons[b].anchorX, ay - this.beacons[b].anchorY) < minPlayerDist
+        ) {
           return false;
         }
       }
@@ -1001,7 +1234,7 @@ export class GameWorld {
         this.beacons.push(extra);
       }
       if (this.callbacks.onPhaseChange) {
-        this.callbacks.onPhaseChange('ФАЗА II • ДВОЙНОЙ РЕЗОНАНС');
+        this.callbacks.onPhaseChange(t('calloutPhase2'));
       }
     } else if (this.beaconsCollected >= 10 && this.bossPhase === 2) {
       this.bossPhase = 3;
@@ -1010,7 +1243,7 @@ export class GameWorld {
       }
       this.targetShrinkRatio = 0.16;
       if (this.callbacks.onPhaseChange) {
-        this.callbacks.onPhaseChange('ФАЗА III • СЖАТИЕ И ОРБИТЫ');
+        this.callbacks.onPhaseChange(t('calloutPhase3'));
       }
     }
   }
@@ -1056,15 +1289,35 @@ export class GameWorld {
         }
       }
       this.addRing(collected.x, collected.y, collected.r, this.width * 0.42, 0.44, '#2ce5d8', 1.0);
-      this.addRing(collected.x, collected.y, collected.r * 0.8, this.width * 0.26, 0.36, '#ffffff', 9.0);
+      this.addRing(
+        collected.x,
+        collected.y,
+        collected.r * 0.8,
+        this.width * 0.26,
+        0.36,
+        '#ffffff',
+        9.0
+      );
       this.triggerHitstop(CONFIG.hitstopDuration);
-      this.triggerArenaImpulse(collected.x - this.width * 0.5, collected.y - this.height * 0.5, 2.5);
+      this.triggerArenaImpulse(
+        collected.x - this.width * 0.5,
+        collected.y - this.height * 0.5,
+        2.5
+      );
       if (this.callbacks.onPurge) {
         this.callbacks.onPurge({ x: collected.x, y: collected.y });
       }
     } else {
       this.triggerPlayerHop(0.75);
-      this.addRing(collected.x, collected.y, collected.r, collected.r * 2.9, 0.28, '#e7ebf0', 0.8);
+      this.addRing(
+        collected.x,
+        collected.y,
+        collected.r,
+        collected.r * 2.9,
+        0.28,
+        '#e7ebf0',
+        0.8
+      );
       if (this.isBreathingArenaActive()) {
         this.targetShrinkRatio = Math.min(0.22, this.targetShrinkRatio + 0.065);
       }
@@ -1127,6 +1380,12 @@ export class GameWorld {
   }
 
   updateTimeScale(rawDt, wantsSlowMo) {
+    if (!this.hasStartedMoving) {
+      this.isSlowMo = false;
+      this.timeScale = 1.0;
+      return;
+    }
+
     if (wantsSlowMo && this.focusTime > 0.01) {
       this.focusTime = Math.max(0, this.focusTime - rawDt);
       this.focusUsedTotal += rawDt;
@@ -1145,10 +1404,8 @@ export class GameWorld {
   }
 
   updatePlayer3DState(rawDt, simDt) {
-    // 1. Вращение 3D-матрицы качения сферы по смещению (dx, dy)
     rollSphereMatrix(this.player.rot, this.player.dx, this.player.dy, this.player.r);
 
-    // 2. Вертикальная физика прыжка (zHop) и левитации в режиме фокуса (zFloat)
     if (this.player.zHop > 0 || this.player.vzHop > 0) {
       this.player.zHop += this.player.vzHop * simDt;
       this.player.vzHop -= CONFIG.playerHopGravity * simDt;
@@ -1190,7 +1447,7 @@ export class GameWorld {
     }
 
     echo.trailDots.length = 0;
-    if (echo.totalLength >= 4) {
+    if (echo.totalLength >= 4 && this.hasStartedMoving) {
       const stepTime = Math.min(0.055, (echo.r * 0.72) / Math.max(60, echo.speedPx));
       for (let k = 1; k <= 3; k++) {
         const tBack = Math.max(0, echo.motionElapsed - stepTime * k);
@@ -1221,7 +1478,15 @@ export class GameWorld {
     this.triggerHitstop(CONFIG.hitstopDuration);
     this.triggerArenaImpulse(this.player.x - hitX, this.player.y - hitY, 3.0);
     this.addRing(hitX, hitY, this.echoRadius * 0.8, this.playerRadius * 4.2, 0.34, '#2ce5d8', 1.2);
-    this.addRing(this.player.x, this.player.y, this.player.r, this.player.r * 2.6, 0.28, '#ffffff', 7.0);
+    this.addRing(
+      this.player.x,
+      this.player.y,
+      this.player.r,
+      this.player.r * 2.6,
+      0.28,
+      '#ffffff',
+      7.0
+    );
 
     if (this.callbacks.onShieldBreak) {
       this.callbacks.onShieldBreak({ x: hitX, y: hitY });
@@ -1266,8 +1531,24 @@ export class GameWorld {
       this.triggerPlayerHop(1.3);
       this.triggerHitstop(CONFIG.hitstopDuration);
       this.triggerArenaImpulse(0, -1, 2.2);
-      this.addRing(this.player.x, this.player.y, this.player.r * 0.9, this.player.r * 3.9, 0.36, '#2ce5d8', 1.2);
-      this.addRing(this.player.x, this.player.y, this.player.r * 0.6, this.player.r * 2.5, 0.28, '#ffffff', 8.5);
+      this.addRing(
+        this.player.x,
+        this.player.y,
+        this.player.r * 0.9,
+        this.player.r * 3.9,
+        0.36,
+        '#2ce5d8',
+        1.2
+      );
+      this.addRing(
+        this.player.x,
+        this.player.y,
+        this.player.r * 0.6,
+        this.player.r * 2.5,
+        0.28,
+        '#ffffff',
+        8.5
+      );
 
       if (this.callbacks.onNeedleEye) {
         this.callbacks.onNeedleEye({
@@ -1295,7 +1576,15 @@ export class GameWorld {
         this.shieldsChargedTotal += 1;
         shieldJustReady = true;
         this.triggerPlayerHop(0.65);
-        this.addRing(this.player.x, this.player.y, this.player.r * 1.9, this.player.r * 1.25, 0.26, '#2ce5d8', 5.0);
+        this.addRing(
+          this.player.x,
+          this.player.y,
+          this.player.r * 1.9,
+          this.player.r * 1.25,
+          0.26,
+          '#2ce5d8',
+          5.0
+        );
       }
     }
 
@@ -1312,9 +1601,14 @@ export class GameWorld {
     this.checkLevelVictory();
   }
 
-  update(rawDt, wantsSlowMo = false, dragDistance = 0) {
+  update(rawDt, wantsSlowMo = false, dragDistance = 0, inputHasMoved = false) {
     this.updateArenaSpring(rawDt);
     if (this.isOver) return;
+
+    if (!this.hasStartedMoving && (inputHasMoved || dragDistance > 4)) {
+      this.hasStartedMoving = true;
+      this.sampleDailyGhostRecord(true);
+    }
 
     if (Math.abs(this.shrinkRatio - this.targetShrinkRatio) > 0.0005) {
       const sLerp = 1 - Math.exp(-3.5 * rawDt);
@@ -1325,6 +1619,17 @@ export class GameWorld {
         b.anchorX = Math.min(bounds.maxX - pad, Math.max(bounds.minX + pad, b.anchorX));
         b.anchorY = Math.min(bounds.maxY - pad, Math.max(bounds.minY + pad, b.anchorY));
       }
+    }
+
+    // Фаза «Ожидание первого касания»: игрок может спокойно прочитать цель на полу и осмотреть арену
+    if (!this.hasStartedMoving) {
+      for (let bIdx = 0; bIdx < this.beacons.length; bIdx++) {
+        const b = this.beacons[bIdx];
+        b.pulse += rawDt * 2.4;
+        b.z = CONFIG.beaconHoverBase + Math.sin(b.pulse * 0.85) * CONFIG.beaconHoverAmp;
+      }
+      this.updateDailyGhostPlayback();
+      return;
     }
 
     this.updateTimeScale(rawDt, wantsSlowMo);
@@ -1350,21 +1655,22 @@ export class GameWorld {
     this.roundSimTime += simDt;
     this.updatePlayer3DState(rawDt, simDt);
 
+    // Запись и обновление «Призрака личного рекорда дня»
+    this.sampleDailyGhostRecord(false);
+    this.updateDailyGhostPlayback();
+
     if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - simDt);
     }
 
     if (this.comboTimer > 0) {
-      const allowDrain = !this.levelConfig?.chainReaction || dragDistance > 6 || this.beaconsCollected > 0;
-      if (allowDrain) {
-        this.comboTimer = Math.max(0, this.comboTimer - simDt);
-      }
+      this.comboTimer = Math.max(0, this.comboTimer - simDt);
       if (this.comboTimer === 0) {
         this.combo = 1;
         if (this.levelConfig?.chainReaction) {
           this.isOver = true;
           this.isVictory = false;
-          this.failReason = 'Комбо-цепь прервалась — не давайте таймеру погаснуть';
+          this.failReasonKey = 'motChainBroken';
           this.triggerArenaImpulse(0, 1, 2.8);
           if (this.callbacks.onGameOver) {
             this.callbacks.onGameOver(this.getRoundSummary());
@@ -1408,7 +1714,10 @@ export class GameWorld {
           this.echoes.splice(i, 1);
           continue;
         }
-        echo.lifeAlpha = Math.min(echo.lifeAlpha, Math.max(0, echo.forceFadeTimer / CONFIG.echoForceFadeTime));
+        echo.lifeAlpha = Math.min(
+          echo.lifeAlpha,
+          Math.max(0, echo.forceFadeTimer / CONFIG.echoForceFadeTime)
+        );
       }
 
       if (echo.activationTimer > 0) {
@@ -1427,7 +1736,9 @@ export class GameWorld {
         const lastCycleWindow = Math.max(CONFIG.echoFadeDuration, echo.cycleDuration);
         if (remainingLife < lastCycleWindow) {
           const naturalAlpha = Math.max(0, remainingLife / lastCycleWindow);
-          echo.lifeAlpha = echo.forceFading ? Math.min(echo.lifeAlpha, naturalAlpha) : naturalAlpha;
+          echo.lifeAlpha = echo.forceFading
+            ? Math.min(echo.lifeAlpha, naturalAlpha)
+            : naturalAlpha;
         } else if (!echo.forceFading) {
           echo.lifeAlpha = 1.0;
         }
@@ -1452,7 +1763,15 @@ export class GameWorld {
         }
         if (this.mode === 'tutorial') {
           this.invulnTimer = 0.8;
-          this.addRing(this.player.x, this.player.y, this.player.r, this.player.r * 2.2, 0.24, '#ffffff', 3.0);
+          this.addRing(
+            this.player.x,
+            this.player.y,
+            this.player.r,
+            this.player.r * 2.2,
+            0.24,
+            '#ffffff',
+            3.0
+          );
           continue;
         }
         if (this.hasShield) {
@@ -1462,6 +1781,7 @@ export class GameWorld {
 
         this.isOver = true;
         this.isVictory = false;
+        this.sampleDailyGhostRecord(true);
         this.triggerArenaImpulse(this.player.x - echo.x, this.player.y - echo.y, 3.2);
         if (this.callbacks.onGameOver) {
           this.callbacks.onGameOver(this.getRoundSummary());
@@ -1489,7 +1809,7 @@ export class GameWorld {
     if (this.currentPath.length > 1) {
       finalPaths.push({
         isFast: false,
-        points: this.currentPath.map((p) => ({ x: p.x, y: p.y }))
+        points: simplifyPathRDP(this.currentPath, CONFIG.pathSimplifyEpsilon)
       });
     }
 
@@ -1512,7 +1832,7 @@ export class GameWorld {
       levelName: this.levelConfig ? this.levelConfig.name : null,
       won: this.isVictory,
       stars: starsEarned,
-      failReason: this.failReason,
+      failReason: this.failReasonKey ? t(this.failReasonKey) : '',
       dateStr: this.dateStr,
       score: this.score,
       beacons: this.beaconsCollected,
@@ -1522,6 +1842,8 @@ export class GameWorld {
       needleEyes: this.needleEyesTotal,
       shieldsCharged: this.shieldsChargedTotal,
       usedSlowMo: this.focusUsedTotal >= 0.15,
+      ghostFlatPoints: this.mode === 'daily' ? this.recordedGhostFlat.slice() : null,
+      ghostStepSec: CONFIG.dailyGhostStepSec,
       arenaWidth: this.width,
       arenaHeight: this.height,
       paths: finalPaths,

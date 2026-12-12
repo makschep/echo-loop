@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 export class Camera25D {
   constructor() {
     this.enabled = true;
-    this.blend = 1.0; // 1.0 = полный 2.5D, 0.0 = классический плоский 2D
+    this.blend = 1.0;
 
     this.pitch = CONFIG.camPitchRad;
     this.roll = 0;
@@ -34,7 +34,6 @@ export class Camera25D {
     this.boardW = Math.max(1, boardW);
     this.boardH = Math.max(1, boardH);
     this.screenCx = arenaRect.left + arenaRect.width * 0.5;
-    // Лёгкое смещение центра вниз в 2.5D, чтобы высокий дальний борт и парящие маяки не касались HUD
     this.screenCy = arenaRect.top + arenaRect.height * 0.5 + 5 * this.blend;
     this.focal = Math.max(820, Math.min(1350, Math.max(boardW, boardH) * 1.95));
   }
@@ -53,8 +52,8 @@ export class Camera25D {
     let normX = 0;
     let normY = 0;
     if (world && world.player) {
-      normX = (world.player.x / Math.max(1, w)) - 0.5;
-      normY = (world.player.y / Math.max(1, h)) - 0.5;
+      normX = world.player.x / Math.max(1, w) - 0.5;
+      normY = world.player.y / Math.max(1, h) - 0.5;
     }
 
     const slowBoost = world && world.isSlowMo ? 1.12 : 1.0;
@@ -84,24 +83,27 @@ export class Camera25D {
     this.focal = Math.max(840, Math.min(1380, Math.max(w, h) * 1.92));
   }
 
-  /**
-   * Проекция точки арены (x, y, z), где z > 0 — высота над полом стола, z < 0 — глубина под полом.
-   */
-  project(x, y, z = 0) {
+  project(x, y, z = 0, out = null) {
     const u = x - this.boardW * 0.5;
     const v = y - this.boardH * 0.5;
     const z0 = -z;
 
-    // 1. Наклон стола вокруг оси X (дальняя верхняя часть уходит в глубину +Zc)
     const yc1 = v * this.cosPitch + z0 * this.sinPitch;
     const zc1 = -v * this.sinPitch + z0 * this.cosPitch;
 
-    // 2. Динамический микро-крен вокруг оси Y
     const xc2 = u * this.cosRoll + zc1 * this.sinRoll;
     const zc2 = -u * this.sinRoll + zc1 * this.cosRoll;
 
     const denom = Math.max(140, this.focal + zc2);
     const scale = (this.focal / denom) * this.fitScale;
+
+    if (out) {
+      out.x = this.screenCx + xc2 * scale;
+      out.y = this.screenCy + yc1 * scale;
+      out.scale = scale;
+      out.depth = zc2;
+      return out;
+    }
 
     return {
       x: this.screenCx + xc2 * scale,
@@ -111,9 +113,14 @@ export class Camera25D {
     };
   }
 
-  /**
-   * Проекция вектора направления (nx, ny, nz) в экранную плоскость (для 3D-швов вращения сферы и света).
-   */
+  projectDepth(x, y, z = 0) {
+    const u = x - this.boardW * 0.5;
+    const v = y - this.boardH * 0.5;
+    const z0 = -z;
+    const zc1 = -v * this.sinPitch + z0 * this.cosPitch;
+    return -u * this.sinRoll + zc1 * this.cosRoll;
+  }
+
   projectVector(nx, ny, nz = 0) {
     const z0 = -nz;
     const yc1 = ny * this.cosPitch + z0 * this.sinPitch;
