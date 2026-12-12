@@ -30,11 +30,28 @@
         </div>
       </div>
 
+      <div id="hud-duel" class="hud-duel hidden">
+        <span id="hud-duel-text" class="hud-duel-text">ЦЕЛЬ: ПОБИТЬ 0</span>
+        <div class="hud-duel-track">
+          <div id="hud-duel-bar" class="hud-duel-fill"></div>
+        </div>
+      </div>
+
       <div class="hud-right">
+        <div id="hud-shield" class="hud-shield" aria-label="Заряд щита">
+          <span id="hud-shield-label" class="hud-mini-label">0/3</span>
+          <div class="shield-segments">
+            <span class="shield-seg"></span>
+            <span class="shield-seg"></span>
+            <span class="shield-seg"></span>
+          </div>
+        </div>
+
         <div class="hud-mini-stat">
           <span class="hud-mini-label">ЭХО</span>
           <span id="hud-echoes" class="hud-mini-val">0</span>
         </div>
+
         <button id="btn-pause" class="icon-btn" type="button" aria-label="Пауза">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="8" y1="5" x2="8" y2="19"></line>
@@ -44,17 +61,32 @@
       </div>
     </header>
 
+    <!-- Тактический вызов / Игольное ушко в игре -->
+    <div id="hud-callout" class="hud-callout hidden"></div>
+
     <!-- Подсказка управления в начале раунда -->
     <div id="touch-hint" class="touch-hint hidden">
-      Водите пальцем в любом месте экрана
+      Водите пальцем • Отпустите для замедления
     </div>
 
     <!-- Главное меню -->
     <section id="screen-menu" class="screen active">
       <div class="panel menu-panel">
         <div class="top-bar">
-          <span class="version-label">ECHO LOOP // TMA</span>
+          <span class="version-label">ECHO LOOP // V2.0</span>
           <button id="btn-mute-menu" class="icon-btn" type="button" aria-label="Звук"></button>
+        </div>
+
+        <!-- Плашка входящей дуэли -->
+        <div id="duel-invite-banner" class="duel-banner hidden">
+          <div class="duel-banner-top">
+            <span class="duel-badge">ВХОДЯЩИЙ ВЫЗОВ</span>
+            <button id="btn-dismiss-duel" class="duel-close" type="button" aria-label="Скрыть">×</button>
+          </div>
+          <div id="duel-invite-desc" class="duel-banner-desc">Цель: побить счёт 0</div>
+          <button id="btn-accept-duel" class="btn btn-duel-accept" type="button">
+            Принять вызов
+          </button>
         </div>
 
         <div class="hero-block">
@@ -137,7 +169,7 @@
         <div class="gameover-header">
           <div>
             <span id="go-mode-label" class="hud-tag">КЛАССИКА</span>
-            <h2 class="gameover-title">ПЕТЛЯ ЗАМКНУЛАСЬ</h2>
+            <h2 id="go-title" class="gameover-title">ПЕТЛЯ ЗАМКНУЛАСЬ</h2>
           </div>
           <div class="gameover-score-block">
             <span id="go-new-record" class="record-pill hidden">НОВЫЙ РЕКОРД</span>
@@ -166,11 +198,16 @@
           </div>
         </div>
 
+        <p id="go-motivation" class="go-motivation"></p>
+
         <div class="action-stack">
           <button id="btn-restart-go" class="btn btn-primary" type="button">Заново</button>
+          <button id="btn-challenge" class="btn btn-challenge" type="button">
+            Бросить вызов другу
+          </button>
           <div class="action-row">
             <button id="btn-share" class="btn btn-secondary flex-grow" type="button">
-              Поделиться результатом
+              Поделиться картой
             </button>
             <button id="btn-menu-go" class="btn btn-ghost" type="button" aria-label="Меню">
               Меню

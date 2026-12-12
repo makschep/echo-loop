@@ -1,5 +1,5 @@
-import { CONFIG, SKINS } from './config.js';
-import { getTodayUTC } from './rng.js';
+import { APP_LINK, CONFIG, SKINS } from './config.js';
+import { compactDateUTC, getTodayUTC } from './rng.js';
 import { tg } from './telegram.js';
 import { storage } from './storage.js';
 import { audio } from './audio.js';
@@ -34,9 +34,13 @@ class EchoLoopApp {
   constructor() {
     this.state = STATE.MENU;
     this.activeMode = 'classic';
+    this.activeDateStr = null;
+    this.pendingDuel = null;
+    this.activeDuel = null;
     this.lastRoundSummary = null;
     this.lastFrameTime = 0;
     this.toastTimer = null;
+    this.calloutTimer = null;
 
     this.dom = {
       canvas: document.getElementById('game-canvas'),
@@ -45,13 +49,25 @@ class EchoLoopApp {
       hudScore: document.getElementById('hud-score'),
       hudCombo: document.getElementById('hud-combo'),
       hudComboBar: document.getElementById('hud-combo-bar'),
+      hudDuel: document.getElementById('hud-duel'),
+      hudDuelText: document.getElementById('hud-duel-text'),
+      hudDuelBar: document.getElementById('hud-duel-bar'),
+      hudShield: document.getElementById('hud-shield'),
+      hudShieldLabel: document.getElementById('hud-shield-label'),
+      hudShieldSegs: Array.from(document.querySelectorAll('#hud-shield .shield-seg')),
       hudEchoes: document.getElementById('hud-echoes'),
+      hudCallout: document.getElementById('hud-callout'),
       touchHint: document.getElementById('touch-hint'),
 
       screenMenu: document.getElementById('screen-menu'),
       screenSkins: document.getElementById('screen-skins'),
       screenPause: document.getElementById('screen-pause'),
       screenGameOver: document.getElementById('screen-gameover'),
+
+      duelInviteBanner: document.getElementById('duel-invite-banner'),
+      duelInviteDesc: document.getElementById('duel-invite-desc'),
+      btnAcceptDuel: document.getElementById('btn-accept-duel'),
+      btnDismissDuel: document.getElementById('btn-dismiss-duel'),
 
       heroSphereCanvas: document.getElementById('hero-sphere-canvas'),
       menuBestClassic: document.getElementById('menu-best-classic'),
@@ -62,6 +78,7 @@ class EchoLoopApp {
       skinsList: document.getElementById('skins-list'),
 
       goModeLabel: document.getElementById('go-mode-label'),
+      goTitle: document.getElementById('go-title'),
       goNewRecord: document.getElementById('go-new-record'),
       goScore: document.getElementById('go-score'),
       goUnlockBanner: document.getElementById('go-unlock-banner'),
@@ -69,6 +86,7 @@ class EchoLoopApp {
       goBeacons: document.getElementById('go-beacons'),
       goGrazes: document.getElementById('go-grazes'),
       goBest: document.getElementById('go-best'),
+      goMotivation: document.getElementById('go-motivation'),
 
       btnMuteMenu: document.getElementById('btn-mute-menu'),
       btnMutePause: document.getElementById('btn-mute-pause'),
@@ -81,6 +99,7 @@ class EchoLoopApp {
       btnRestartPause: document.getElementById('btn-restart-pause'),
       btnExitPause: document.getElementById('btn-exit-pause'),
       btnRestartGo: document.getElementById('btn-restart-go'),
+      btnChallenge: document.getElementById('btn-challenge'),
       btnShare: document.getElementById('btn-share'),
       btnMenuGo: document.getElementById('btn-menu-go'),
 
@@ -89,9 +108,12 @@ class EchoLoopApp {
 
     this.renderer = new Renderer(this.dom.canvas);
     this.world = new GameWorld({
-      onCollect: ({ combo, isPurge }) => this.handleCollect(combo, isPurge),
+      onCollect: ({ score, combo, beacons, isPurge }) =>
+        this.handleCollect(score, combo, beacons, isPurge),
       onPurge: () => this.handlePurge(),
-      onGraze: () => this.handleGraze(),
+      onGraze: ({ score, shieldJustReady }) => this.handleGraze(score, shieldJustReady),
+      onNeedleEye: ({ score }) => this.handleNeedleEye(score),
+      onShieldBreak: () => this.handleShieldBreak(),
       onGameOver: (summary) => this.handleGameOver(summary)
     });
 
@@ -106,6 +128,8 @@ class EchoLoopApp {
     tg.init();
     const saved = await storage.load();
     audio.setMuted(saved.muted);
+
+    this.pendingDuel = tg.parseDuelStartParam();
 
     this.handleResize();
     window.addEventListener('resize', () => this.handleResize());
@@ -126,7 +150,6 @@ class EchoLoopApp {
     this.refreshMuteIcons();
     this.refreshMenuUI();
 
-    // Подготавливаем спокойный фоновый мир под меню
     const rect = this.renderer.arenaRect;
     this.world.reset('classic', rect.width, rect.height);
 
@@ -151,16 +174,38 @@ class EchoLoopApp {
     const unlockAudioOnce = () => audio.unlock();
     window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
 
+    this.dom.btnAcceptDuel.addEventListener('click', () => {
+      if (!this.pendingDuel) return;
+      audio.playUiTap();
+      tg.hapticImpact('medium');
+      this.startGame(this.pendingDuel.mode, this.pendingDuel);
+    });
+
+    this.dom.btnDismissDuel.addEventListener('click', () => {
+      audio.playUiTap();
+      this.pendingDuel = null;
+      this.dom.duelInviteBanner.classList.add('hidden');
+    });
+
     this.dom.btnPlayClassic.addEventListener('click', () => {
       audio.playUiTap();
       tg.hapticImpact('light');
-      this.startGame('classic');
+      const duelForMode =
+        this.pendingDuel && this.pendingDuel.mode === 'classic' ? this.pendingDuel : null;
+      this.startGame('classic', duelForMode);
     });
 
     this.dom.btnPlayDaily.addEventListener('click', () => {
       audio.playUiTap();
       tg.hapticImpact('light');
-      this.startGame('daily');
+      const today = getTodayUTC();
+      const duelForMode =
+        this.pendingDuel &&
+        this.pendingDuel.mode === 'daily' &&
+        this.pendingDuel.dateStr === today
+          ? this.pendingDuel
+          : null;
+      this.startGame('daily', duelForMode);
     });
 
     this.dom.btnOpenSkins.addEventListener('click', () => {
@@ -195,7 +240,7 @@ class EchoLoopApp {
     this.dom.btnRestartPause.addEventListener('click', () => {
       audio.playUiTap();
       tg.hapticImpact('light');
-      this.startGame(this.activeMode);
+      this.startGame(this.activeMode, this.activeDuel);
     });
 
     this.dom.btnExitPause.addEventListener('click', () => {
@@ -206,7 +251,13 @@ class EchoLoopApp {
     this.dom.btnRestartGo.addEventListener('click', () => {
       audio.playUiTap();
       tg.hapticImpact('light');
-      this.startGame(this.activeMode);
+      this.startGame(this.activeMode, this.activeDuel);
+    });
+
+    this.dom.btnChallenge.addEventListener('click', () => {
+      audio.playUiTap();
+      tg.hapticImpact('light');
+      this.sendDuelChallenge();
     });
 
     this.dom.btnMenuGo.addEventListener('click', () => {
@@ -262,6 +313,17 @@ class EchoLoopApp {
     this.dom.menuDailyDate.textContent = getTodayUTC();
     this.dom.menuSkinCount.textContent = `${data.unlockedSkins.length} / ${SKINS.length}`;
     renderSkinPreview(this.dom.heroSphereCanvas, data.selectedSkin);
+
+    if (this.pendingDuel) {
+      const modeName =
+        this.pendingDuel.mode === 'daily'
+          ? `Вызов дня (${this.pendingDuel.dateStr})`
+          : 'Классика';
+      this.dom.duelInviteDesc.textContent = `${modeName} • Цель: побить ${this.pendingDuel.targetScore}`;
+      this.dom.duelInviteBanner.classList.remove('hidden');
+    } else {
+      this.dom.duelInviteBanner.classList.add('hidden');
+    }
   }
 
   openSkinsScreen() {
@@ -324,21 +386,42 @@ class EchoLoopApp {
     this.showScreen(this.dom.screenSkins);
   }
 
-  startGame(mode) {
+  startGame(mode, duelInfo = null) {
     this.activeMode = mode === 'daily' ? 'daily' : 'classic';
-    const rect = this.renderer.resize();
+    this.activeDuel = duelInfo
+      ? {
+          mode: this.activeMode,
+          dateStr: duelInfo.dateStr || getTodayUTC(),
+          targetScore: duelInfo.targetScore,
+          beaten: false
+        }
+      : null;
 
-    this.world.reset(this.activeMode, rect.width, rect.height);
+    this.activeDateStr =
+      this.activeMode === 'daily'
+        ? (this.activeDuel && this.activeDuel.dateStr) || getTodayUTC()
+        : getTodayUTC();
+
+    const rect = this.renderer.resize();
+    this.world.reset(this.activeMode, rect.width, rect.height, this.activeDateStr);
     this.input.reset(this.world.player.x, this.world.player.y);
     this.input.setEnabled(true);
+    audio.setSlowMo(false);
 
     this.state = STATE.PLAYING;
     this.showScreen(null);
 
     this.dom.hud.classList.remove('hidden');
+    this.dom.hudCallout.classList.add('hidden');
     this.dom.hudMode.textContent =
       this.activeMode === 'daily' ? `ВЫЗОВ ДНЯ • ${this.world.dateStr}` : 'КЛАССИКА';
     this.dom.touchHint.classList.remove('hidden');
+
+    if (this.activeDuel) {
+      this.dom.hudDuel.classList.remove('hidden', 'beaten');
+    } else {
+      this.dom.hudDuel.classList.add('hidden');
+    }
 
     this.updateHUD();
     this.lastFrameTime = performance.now();
@@ -348,6 +431,7 @@ class EchoLoopApp {
     if (this.state !== STATE.PLAYING) return;
     this.state = STATE.PAUSED;
     this.input.setEnabled(false);
+    audio.setSlowMo(false);
     this.showScreen(this.dom.screenPause);
   }
 
@@ -362,17 +446,41 @@ class EchoLoopApp {
   returnToMenu() {
     this.state = STATE.MENU;
     this.input.setEnabled(false);
+    audio.setSlowMo(false);
     this.dom.hud.classList.add('hidden');
+    this.dom.hudCallout.classList.add('hidden');
     this.dom.touchHint.classList.add('hidden');
     this.refreshMenuUI();
     this.showScreen(this.dom.screenMenu);
   }
 
-  handleCollect(combo, isPurge) {
+  showCallout(text) {
+    if (this.calloutTimer) {
+      clearTimeout(this.calloutTimer);
+    }
+    this.dom.hudCallout.textContent = text;
+    this.dom.hudCallout.classList.remove('hidden');
+    this.calloutTimer = setTimeout(() => {
+      this.dom.hudCallout.classList.add('hidden');
+    }, 1500);
+  }
+
+  checkDuelProgress(currentScore) {
+    if (!this.activeDuel || this.activeDuel.beaten) return;
+    if (currentScore > this.activeDuel.targetScore) {
+      this.activeDuel.beaten = true;
+      audio.playDuelWin();
+      tg.hapticNotification('success');
+      this.showCallout('ЦЕЛЬ ПОБИТА!');
+    }
+  }
+
+  handleCollect(score, combo, beacons, isPurge) {
     if (!isPurge) {
-      audio.playCollect(combo);
+      audio.playCollect(combo, beacons);
       tg.hapticImpact(combo >= 3 ? 'medium' : 'light');
     }
+    this.checkDuelProgress(score);
   }
 
   handlePurge() {
@@ -380,20 +488,81 @@ class EchoLoopApp {
     tg.hapticImpact('heavy');
   }
 
-  handleGraze() {
-    audio.playGraze();
-    tg.hapticImpact('light');
+  handleGraze(score, shieldJustReady) {
+    if (shieldJustReady) {
+      audio.playShieldReady();
+      tg.hapticImpact('medium');
+      this.showCallout('ЭХО-ЩИТ ЗАРЯЖЕН');
+    } else {
+      audio.playGraze();
+      tg.hapticImpact('light');
+    }
+    this.checkDuelProgress(score);
+  }
+
+  handleNeedleEye(score) {
+    audio.playNeedleEye();
+    tg.hapticImpact('medium');
+    setTimeout(() => tg.hapticImpact('light'), 75);
+    this.showCallout('+5 ИГОЛЬНОЕ УШКО');
+    this.checkDuelProgress(score);
+  }
+
+  handleShieldBreak() {
+    audio.playShieldBreak();
+    tg.hapticImpact('heavy');
+    this.showCallout('ЩИТ ПОГЛОТИЛ УДАР');
+  }
+
+  buildMotivationLine(summary, bestScore, stateData) {
+    // 1. В режиме дуэли, если цель ещё не побита
+    if (this.activeDuel && !this.activeDuel.beaten) {
+      const diff = this.activeDuel.targetScore + 1 - summary.score;
+      return `До победы в вызове не хватило ${diff} очк.`;
+    }
+
+    // 2. Если до собственного рекорда осталось совсем чуть-чуть (1..5 очк.)
+    const recordGap = bestScore - summary.score;
+    if (recordGap > 0 && recordGap <= 5) {
+      return `До нового рекорда не хватило ${recordGap} очк.`;
+    }
+
+    // 3. Ближайший закрытый материал сферы
+    const maxBest = Math.max(stateData.bestClassic, stateData.bestDailyEver);
+    if (!stateData.unlockedSkins.includes('titanium')) {
+      const rem = Math.max(1, 10 - summary.score);
+      return `До материала «Шлифованный титан» — наберите 10 (осталось ${rem} очк.)`;
+    }
+    if (!stateData.unlockedSkins.includes('cobalt')) {
+      const rem = Math.max(1, 15 - stateData.totalGrazes);
+      return `Ещё ${rem} Graze до материала «Анодированный кобальт»`;
+    }
+    if (!stateData.unlockedSkins.includes('lacquer') && summary.mode === 'daily') {
+      const rem = Math.max(1, 15 - summary.score);
+      return `Ещё ${rem} очк. в «Вызове дня» до материала «Красный лак»`;
+    }
+    if (!stateData.unlockedSkins.includes('obsidian')) {
+      const rem = Math.max(1, 25 - Math.max(maxBest, summary.score));
+      return `До материала «Обсидиан» — рекорд 25 (осталось ${rem} очк.)`;
+    }
+    if (!stateData.unlockedSkins.includes('lacquer')) {
+      return 'Наберите 15+ в «Вызове дня», чтобы открыть «Красный лак»';
+    }
+
+    return `Все материалы открыты • Следующий ориентир: ${bestScore + 1} очк.`;
   }
 
   handleGameOver(summary) {
     this.state = STATE.GAMEOVER;
     this.input.setEnabled(false);
+    audio.setSlowMo(false);
     this.lastRoundSummary = summary;
 
     audio.playGameOver();
     tg.hapticNotification('error');
 
     this.dom.hud.classList.add('hidden');
+    this.dom.hudCallout.classList.add('hidden');
     this.dom.touchHint.classList.add('hidden');
 
     const result = storage.recordGameResult({
@@ -403,8 +572,12 @@ class EchoLoopApp {
       dateStr: summary.dateStr
     });
 
+    const updatedState = storage.getState();
+
     this.dom.goModeLabel.textContent =
       summary.mode === 'daily' ? `ВЫЗОВ ДНЯ • ${summary.dateStr}` : 'КЛАССИКА';
+    this.dom.goTitle.textContent =
+      this.activeDuel && this.activeDuel.beaten ? 'ВЫЗОВ ПОБИТ!' : 'ПЕТЛЯ ЗАМКНУЛАСЬ';
     this.dom.goScore.textContent = String(summary.score);
     this.dom.goBeacons.textContent = String(summary.beacons);
     this.dom.goGrazes.textContent = String(summary.grazes);
@@ -424,17 +597,84 @@ class EchoLoopApp {
       this.dom.goUnlockBanner.classList.add('hidden');
     }
 
+    this.dom.goMotivation.textContent = this.buildMotivationLine(
+      summary,
+      result.bestScore,
+      updatedState
+    );
+
+    this.dom.btnChallenge.textContent =
+      this.activeDuel && this.activeDuel.beaten
+        ? 'Отправить ответку'
+        : 'Бросить вызов другу';
+
     this.renderer.renderEchoMapPreview(this.dom.echoMapCanvas, summary);
     this.showScreen(this.dom.screenGameOver);
+  }
+
+  buildDuelLink(summary) {
+    const score = Math.max(1, summary.score);
+    const param =
+      summary.mode === 'daily'
+        ? `d_${compactDateUTC(summary.dateStr)}_${score}`
+        : `c_${score}`;
+    return `${APP_LINK}?startapp=${param}`;
+  }
+
+  async sendDuelChallenge() {
+    const summary = this.lastRoundSummary;
+    if (!summary) return;
+
+    const duelUrl = this.buildDuelLink(summary);
+    const isReply = Boolean(this.activeDuel && this.activeDuel.beaten);
+    const modeLabel =
+      summary.mode === 'daily' ? `в Вызове дня (${summary.dateStr})` : 'в Эхо-петле';
+
+    const text = isReply
+      ? `Твой счёт побит! Мой результат ${modeLabel}: ${summary.score}. Попробуй обойти:`
+      : `Мой счёт ${modeLabel}: ${summary.score}. Сможешь побить на той же арене?`;
+
+    if (tg.openTelegramShare(duelUrl, text)) {
+      return;
+    }
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Эхо-петля — Вызов',
+          text: `${text}
+${duelUrl}`
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(`${text}
+${duelUrl}`);
+        this.showToast('Ссылка-вызов скопирована');
+        return;
+      }
+    } catch (_) {
+      // Clipboard API недоступен
+    }
+
+    this.showToast('Скопируйте ссылку: ' + duelUrl);
   }
 
   async shareEchoMap() {
     const summary = this.lastRoundSummary;
     if (!summary) return;
 
+    const duelUrl = this.buildDuelLink(summary);
     const modeTitle =
       summary.mode === 'daily' ? `Вызов дня (${summary.dateStr})` : 'Классика';
-    const shareText = `Эхо-петля — ${modeTitle}\nСчёт: ${summary.score} | Маяки: ${summary.beacons} | Graze: ${summary.grazes}`;
+    const shareText = `Эхо-петля — ${modeTitle}
+Счёт: ${summary.score} | Маяки: ${summary.beacons} | Graze: ${summary.grazes}
+Побить мой счёт: ${duelUrl}`;
 
     const blob = await this.renderer.generateEchoMapBlob(summary);
     if (blob) {
@@ -454,7 +694,7 @@ class EchoLoopApp {
         }
       }
 
-      // Fallback: скачивание PNG-карточки + копирование текста
+      // Fallback: скачивание PNG-карточки + копирование текста с ссылкой
       try {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -472,7 +712,7 @@ class EchoLoopApp {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(shareText);
-        this.showToast('Карта сохранена, результат скопирован');
+        this.showToast('Карта сохранена, ссылка скопирована');
         return;
       }
     } catch (_) {
@@ -495,7 +735,7 @@ class EchoLoopApp {
 
   updateHUD() {
     this.dom.hudScore.textContent = String(this.world.score);
-    this.dom.hudEchoes.textContent = String(this.world.echoes.length);
+    this.dom.hudEchoes.textContent = `${this.world.echoes.length}/${this.world.getDynamicEchoCap()}`;
     this.dom.hudCombo.textContent = `x${this.world.combo}`;
 
     if (this.world.combo > 1) {
@@ -504,11 +744,37 @@ class EchoLoopApp {
       this.dom.hudCombo.classList.remove('active');
     }
 
-    const ratio =
+    const comboRatio =
       this.world.comboTimer > 0
         ? Math.max(0, Math.min(1, this.world.comboTimer / CONFIG.comboWindow))
         : 0;
-    this.dom.hudComboBar.style.width = `${(ratio * 100).toFixed(1)}%`;
+    this.dom.hudComboBar.style.width = `${(comboRatio * 100).toFixed(1)}%`;
+
+    // Обновление сегментированного индикатора Эхо-щита (0/3 .. 2/3 .. ЩИТ)
+    const charge = this.world.hasShield ? CONFIG.shieldGrazesRequired : this.world.shieldCharge;
+    this.dom.hudShieldLabel.textContent = this.world.hasShield
+      ? 'ЩИТ'
+      : `${charge}/${CONFIG.shieldGrazesRequired}`;
+    this.dom.hudShield.classList.toggle('ready', this.world.hasShield);
+
+    for (let i = 0; i < this.dom.hudShieldSegs.length; i++) {
+      this.dom.hudShieldSegs[i].classList.toggle('filled', i < charge);
+    }
+
+    // Обновление прогресса дуэли
+    if (this.activeDuel) {
+      const targetToBeat = this.activeDuel.targetScore + 1;
+      const pct = Math.min(100, (this.world.score / Math.max(1, targetToBeat)) * 100);
+      this.dom.hudDuelBar.style.width = `${pct.toFixed(1)}%`;
+
+      if (this.activeDuel.beaten) {
+        this.dom.hudDuel.classList.add('beaten');
+        this.dom.hudDuelText.textContent = 'ЦЕЛЬ ПОБИТА!';
+      } else {
+        this.dom.hudDuel.classList.remove('beaten');
+        this.dom.hudDuelText.textContent = `ЦЕЛЬ: ПОБИТЬ ${this.activeDuel.targetScore}`;
+      }
+    }
   }
 
   loop(now) {
@@ -517,9 +783,13 @@ class EchoLoopApp {
     const dt = Math.min(Math.max(0, rawDt), CONFIG.maxDeltaTime);
 
     if (this.state === STATE.PLAYING) {
+      const wantsSlowMo = this.input.isReGripping();
       this.input.update(dt, this.world.player, this.world.width, this.world.height);
-      this.world.update(dt);
+      this.world.update(dt, wantsSlowMo);
+      audio.setSlowMo(this.world.isSlowMo);
       this.updateHUD();
+    } else {
+      this.world.updateArenaSpring(dt);
     }
 
     const skinId = storage.getState().selectedSkin;

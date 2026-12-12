@@ -6,6 +6,18 @@ export function getTodayUTC() {
   return `${year}-${month}-${day}`;
 }
 
+export function compactDateUTC(dateStr) {
+  return String(dateStr || getTodayUTC()).replace(/-/g, '');
+}
+
+export function expandCompactDate(yyyymmdd) {
+  if (!/^\d{8}$/.test(yyyymmdd)) return null;
+  const y = yyyymmdd.slice(0, 4);
+  const m = yyyymmdd.slice(4, 6);
+  const d = yyyymmdd.slice(6, 8);
+  return `${y}-${m}-${d}`;
+}
+
 export function hashDateToSeed(str) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < str.length; i++) {

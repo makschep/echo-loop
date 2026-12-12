@@ -1,46 +1,86 @@
+export const APP_LINK = 'https://t.me/echolp_bot/play';
+
 export const CONFIG = {
   maxDeltaTime: 0.05,
 
-  // Геометрия арены и объектов
+  // Геометрия арены и иерархия размеров
   hudTopOffset: 68,
   arenaSideMargin: 14,
   arenaBottomMargin: 16,
   sphereRadiusRatio: 0.036,
   sphereRadiusMin: 11,
   sphereRadiusMax: 17,
+  echoRadiusFactor: 0.80,   // Клоны на 20% компактнее игрока
   beaconRadiusFactor: 0.84,
 
   // Управление (relative drag)
   inputSensitivity: 1.08,
   inputSmoothing: 28,
 
-  // Запись и воспроизведение Эхо
+  // «Тактический перехват» (замедление времени при отрыве пальца)
+  slowMoScale: 0.25,
+  focusMaxTime: 1.1,        // 1.1 сек реального времени
+  focusRegenDuration: 2.2,  // Восстановление за ~2.2 сек касания
+  timeScaleLerpSpeed: 14,
+
+  // Запись и параметризация траектории Эха по длине дуги
   recordMinInterval: 0.016,
-  recordMinDistSq: 4, // 2 px в квадрате
-  minEchoDuration: 0.35,
+  recordMinDistSq: 4,       // 2 px в квадрате
+  minArcEffectiveLength: 48,// Минимальная виртуальная длина пути (против дрожания)
+  echoBaseSpeed: 135,       // Базовая скорость клонов (px/сек)
+  echoMaxSpeed: 215,        // Потолок базовой скорости клонов (px/сек)
+  echoSpeedPerBeacon: 3.1,  // Плавный прирост скорости с каждым маяком
+  echoTurnaroundPause: 0.23,// Плавная пауза разворота в крайних точках (сек)
+  echoEaseFraction: 0.20,   // Доля пути для плавного разгона/торможения (ease-in-out)
+
+  // Плавная кривая входа (первые 3 клона)
+  earlyEchoCount: 3,
+  earlyEchoSpeedMult: 0.80,
+  earlyEchoActivationTime: 2.0,
   echoActivationTime: 1.5,
 
+  // Затухание эха и контроль плотности арены
+  echoMaxCycles: 4,         // 4 полных цикла туда-обратно
+  echoFadeDuration: 1.5,    // Плавное затухание за 1.5 сек до исчезновения
+  echoForceFadeTime: 0.85,  // Ускоренное затухание при превышении потолка
+  echoCapStart: 5,          // Потолок клонов на старте
+  echoCapMax: 8,            // Максимальный потолок клонов
+  echoCapMaxAtBeacon: 25,   // К какому маяку достигается потолок 8
+
   // Хитбоксы и правила спавна маяка
-  collisionRadiusFactor: 0.85,
+  collisionRadiusFactor: 0.78,
   beaconEdgeMarginRatio: 0.14,
   beaconMinPlayerDistRatio: 0.35,
   beaconMinEchoRadiiFactor: 2.5,
 
-  // Опасное сближение (Graze)
+  // Опасное сближение (Graze), Эхо-щит и «Игольное ушко»
   grazeRadiusFactor: 1.65,
   grazeCooldown: 0.8,
   grazeBonusPoints: 1,
+  grazeComboExtend: 1.0,    // +1.0 сек к таймеру комбо за Graze
+  shieldGrazesRequired: 3,  // Каждые 3 Graze дают Эхо-щит
+  shieldInvulnDuration: 1.0,// 1.0 сек неуязвимости после срабатывания щита
+  needleWindow: 0.25,       // Окно двойного Graze для «Игольного ушка»
+  needleCooldown: 0.4,
+  needleBonusPoints: 5,
+
+  // Тактильный отклик (Game Feel)
+  hitstopDuration: 0.04,    // 40 мс микро-хитстоп
 
   // Комбо
-  comboWindow: 4.0,
+  comboWindow: 5.5,
   maxCombo: 5,
 
-  // Прогрессия сложности и баланс
+  // Прогрессия сложности и особые маяки
   fastEchoStartBeacon: 8,
   fastEchoInterval: 4,
   fastEchoSpeed: 1.25,
-  purgeBeaconInterval: 10,
-  purgeRemoveCount: 2
+  purgeBeaconInterval: 7,   // Каждый 7-й маяк — Очищающий
+  purgeRemoveCount: 2,
+  driftBeaconStart: 12,     // С 12-го маяка каждый 4-й обычный маяк — Дрейфующий
+  driftBeaconInterval: 4,
+  driftOrbitRadius: 25,
+  driftOrbitSpeed: 1.55
 };
 
 export const PALETTE = {
@@ -48,17 +88,19 @@ export const PALETTE = {
   bgArena: '#14171c',
   arenaBorder: 'rgba(255, 255, 255, 0.08)',
   arenaCorner: 'rgba(255, 255, 255, 0.22)',
+  arenaCornerSlowMo: 'rgba(44, 229, 216, 0.62)',
   arenaGrid: 'rgba(255, 255, 255, 0.025)',
 
-  pathNormal: 'rgba(218, 226, 238, 0.11)',
-  pathFast: 'rgba(255, 176, 58, 0.13)',
+  pathNormal: [218, 226, 238],
+  pathFast: [255, 176, 58],
   pathCurrent: 'rgba(255, 255, 255, 0.06)',
 
   echoNormal: {
     highlight: '#596270',
     mid: '#2c313a',
     core: '#15181d',
-    rim: '#9aa7ba',
+    rim: '#a6b4c9',
+    trail: 'rgba(176, 190, 210, 0.42)',
     specular: 'rgba(255, 255, 255, 0.16)'
   },
 
@@ -67,6 +109,7 @@ export const PALETTE = {
     mid: '#362a1e',
     core: '#18130e',
     rim: '#ffb03a',
+    trail: 'rgba(255, 176, 58, 0.50)',
     specular: 'rgba(255, 214, 153, 0.22)'
   },
 

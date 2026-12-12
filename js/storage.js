@@ -143,23 +143,25 @@ class StorageManager {
 
   recordGameResult({ mode, score, grazes, dateStr }) {
     this.normalizeDailyDate();
-    const today = dateStr || getTodayUTC();
+    const actualToday = getTodayUTC();
+    const playedDate = dateStr || actualToday;
     let isNewRecord = false;
 
     this.state.totalGames += 1;
     this.state.totalGrazes += Math.max(0, Number(grazes) || 0);
 
     if (mode === 'daily') {
-      if (this.state.dailyDate !== today) {
-        this.state.dailyDate = today;
-        this.state.bestDaily = 0;
-      }
-      if (score > this.state.bestDaily) {
-        this.state.bestDaily = score;
-        isNewRecord = score > 0;
+      if (playedDate === actualToday) {
+        if (score > this.state.bestDaily) {
+          this.state.bestDaily = score;
+          isNewRecord = score > 0;
+        }
       }
       if (score > this.state.bestDailyEver) {
         this.state.bestDailyEver = score;
+        if (playedDate !== actualToday && score > 0) {
+          isNewRecord = true;
+        }
       }
     } else {
       if (score > this.state.bestClassic) {
@@ -178,10 +180,17 @@ class StorageManager {
 
     this.save();
 
+    const bestScore =
+      mode === 'daily'
+        ? playedDate === actualToday
+          ? this.state.bestDaily
+          : Math.max(score, this.state.bestDailyEver)
+        : this.state.bestClassic;
+
     return {
       isNewRecord,
       newlyUnlocked,
-      bestScore: mode === 'daily' ? this.state.bestDaily : this.state.bestClassic
+      bestScore
     };
   }
 }

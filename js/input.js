@@ -6,6 +6,7 @@ export class InputController {
     this.onFirstMove = onFirstMove;
 
     this.activePointerId = null;
+    this.isTouching = false;
     this.lastPointer = { x: 0, y: 0 };
     this.target = { x: 0, y: 0 };
     this.enabled = false;
@@ -30,6 +31,7 @@ export class InputController {
     this.enabled = Boolean(flag);
     if (!this.enabled) {
       this.activePointerId = null;
+      this.isTouching = false;
     }
   }
 
@@ -37,12 +39,17 @@ export class InputController {
     this.target.x = x;
     this.target.y = y;
     this.activePointerId = null;
+    this.isTouching = false;
     this.hasMovedInRound = false;
   }
 
   shiftTargetProportionally(scaleX, scaleY) {
     this.target.x *= scaleX;
     this.target.y *= scaleY;
+  }
+
+  isReGripping() {
+    return this.enabled && this.hasMovedInRound && !this.isTouching;
   }
 
   handlePointerDown(e) {
@@ -52,6 +59,7 @@ export class InputController {
 
     if (this.activePointerId === null) {
       this.activePointerId = e.pointerId;
+      this.isTouching = true;
       this.lastPointer.x = e.clientX;
       this.lastPointer.y = e.clientY;
       try {
@@ -93,6 +101,7 @@ export class InputController {
       // Игнорируем
     }
     this.activePointerId = null;
+    this.isTouching = false;
   }
 
   update(dt, player, arenaWidth, arenaHeight) {

@@ -1,3 +1,5 @@
+import { expandCompactDate } from './rng.js';
+
 class TelegramAdapter {
   constructor() {
     this.webapp = null;
@@ -82,6 +84,78 @@ class TelegramAdapter {
     if (bottom > 0) root.style.setProperty('--safe-bottom', `${bottom}px`);
     if (left > 0) root.style.setProperty('--safe-left', `${left}px`);
     if (right > 0) root.style.setProperty('--safe-right', `${right}px`);
+  }
+
+  getStartParam() {
+    try {
+      const tgParam = this.webapp?.initDataUnsafe?.start_param;
+      if (typeof tgParam === 'string' && tgParam.trim().length > 0) {
+        return tgParam.trim();
+      }
+    } catch (_) {
+      // Fallback к query-параметру
+    }
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlParam = params.get('startapp') || params.get('tgWebAppStartParam');
+      if (typeof urlParam === 'string' && urlParam.trim().length > 0) {
+        return urlParam.trim();
+      }
+    } catch (_) {
+      // Игнорируем
+    }
+
+    return null;
+  }
+
+  parseDuelStartParam() {
+    const raw = this.getStartParam();
+    if (!raw) return null;
+
+    // Формат 1: d_YYYYMMDD_SCORE (Вызов дня)
+    const dailyMatch = /^d_(\d{8})_(\d{1,6})$/.exec(raw);
+    if (dailyMatch) {
+      const dateStr = expandCompactDate(dailyMatch[1]);
+      const targetScore = parseInt(dailyMatch[2], 10);
+      if (dateStr && Number.isFinite(targetScore) && targetScore >= 0) {
+        return {
+          mode: 'daily',
+          dateStr,
+          targetScore,
+          raw
+        };
+      }
+    }
+
+    // Формат 2: c_SCORE (Классика)
+    const classicMatch = /^c_(\d{1,6})$/.exec(raw);
+    if (classicMatch) {
+      const targetScore = parseInt(classicMatch[1], 10);
+      if (Number.isFinite(targetScore) && targetScore >= 0) {
+        return {
+          mode: 'classic',
+          dateStr: null,
+          targetScore,
+          raw
+        };
+      }
+    }
+
+    return null;
+  }
+
+  openTelegramShare(url, text) {
+    const shareLink = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+    if (this.isTelegram && this.webapp && typeof this.webapp.openTelegramLink === 'function') {
+      try {
+        this.webapp.openTelegramLink(shareLink);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
   }
 
   supportsCloudStorage() {

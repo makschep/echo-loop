@@ -1,6 +1,7 @@
 import { CONFIG, PALETTE, getSkinById } from './config.js';
 
-export function drawTactileSphere(ctx, x, y, r, material, alpha = 1) {
+export function drawTactileSphere(ctx, x, y, r, material, alpha = 1, rimDirX = 0.707, rimDirY = 0.707) {
+  if (alpha <= 0.01) return;
   ctx.save();
   if (alpha < 1) {
     ctx.globalAlpha = alpha;
@@ -47,14 +48,17 @@ export function drawTactileSphere(ctx, x, y, r, material, alpha = 1) {
     ctx.fill();
   }
 
-  // 4. Направленный контровой свет (rim light) по кромке
-  const rimGrad = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
-  rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
-  rimGrad.addColorStop(0.52, 'rgba(255, 255, 255, 0.12)');
+  // 4. Направленный контровой свет (rim light), ориентированный по вектору движения
+  const len = Math.hypot(rimDirX, rimDirY) || 1;
+  const dx = (rimDirX / len) * r;
+  const dy = (rimDirY / len) * r;
+  const rimGrad = ctx.createLinearGradient(x - dx, y - dy, x + dx, y + dy);
+  rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.03)');
+  rimGrad.addColorStop(0.48, 'rgba(255, 255, 255, 0.10)');
   rimGrad.addColorStop(1, material.rim);
 
   ctx.strokeStyle = rimGrad;
-  ctx.lineWidth = Math.max(1.25, r * 0.11);
+  ctx.lineWidth = Math.max(1.25, r * 0.12);
   ctx.beginPath();
   ctx.arc(x, y, r - ctx.lineWidth * 0.5, 0, Math.PI * 2);
   ctx.stroke();
@@ -126,7 +130,7 @@ export class Renderer {
     return this.arenaRect;
   }
 
-  drawArenaBackground(ctx, rect) {
+  drawArenaBackground(ctx, rect, isSlowMo = false) {
     ctx.fillStyle = PALETTE.bgOuter;
     ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
 
@@ -136,7 +140,7 @@ export class Renderer {
     ctx.fill();
 
     // Тонкая геометрическая рамка
-    ctx.strokeStyle = PALETTE.arenaBorder;
+    ctx.strokeStyle = isSlowMo ? 'rgba(44, 229, 216, 0.16)' : PALETTE.arenaBorder;
     ctx.lineWidth = 1;
     this.roundRectPath(ctx, rect.left + 0.5, rect.top + 0.5, rect.width - 1, rect.height - 1, 18);
     ctx.stroke();
@@ -153,11 +157,11 @@ export class Renderer {
     ctx.lineTo(cx, cy + 14);
     ctx.stroke();
 
-    // Угловые тактильные метки внутри арены
+    // Угловые тактильные метки внутри арены (подсвечиваются при тактическом перехвате)
     const m = 14;
-    const len = 8;
-    ctx.strokeStyle = PALETTE.arenaCorner;
-    ctx.lineWidth = 1;
+    const len = isSlowMo ? 11 : 8;
+    ctx.strokeStyle = isSlowMo ? PALETTE.arenaCornerSlowMo : PALETTE.arenaCorner;
+    ctx.lineWidth = isSlowMo ? 1.35 : 1;
     ctx.beginPath();
     // Верх-лево
     ctx.moveTo(rect.left + m, rect.top + m + len);
@@ -203,21 +207,65 @@ export class Renderer {
     ctx.stroke();
   }
 
+  drawNextBeaconGhost(ctx, ghost) {
+    if (!ghost) return;
+    ctx.save();
+
+    const color = ghost.isPurge ? 'rgba(44, 229, 216, 0.34)' : 'rgba(231, 235, 240, 0.25)';
+
+    // Если будущий маяк дрейфующий — показываем тончайший контур его орбиты
+    if (ghost.isDrifting && ghost.orbitRadius > 0) {
+      ctx.strokeStyle = 'rgba(231, 235, 240, 0.08)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(ghost.anchorX, ghost.anchorY, ghost.orbitRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Пунктирное маленькое кольцо предпросмотра следующего маяка
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(ghost.x, ghost.y, ghost.r * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Центральная точка-ориентир
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(ghost.x, ghost.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   render(world, skinId) {
     const ctx = this.ctx;
-    const rect = this.arenaRect;
-    this.drawArenaBackground(ctx, rect);
+    const springX = world ? world.arenaSpring.x : 0;
+    const springY = world ? world.arenaSpring.y : 0;
+
+    const shiftedRect = {
+      left: this.arenaRect.left + springX,
+      top: this.arenaRect.top + springY,
+      width: this.arenaRect.width,
+      height: this.arenaRect.height
+    };
+
+    this.drawArenaBackground(ctx, shiftedRect, Boolean(world && world.isSlowMo));
 
     if (!world) return;
 
     ctx.save();
-    ctx.translate(rect.left, rect.top);
+    ctx.translate(shiftedRect.left, shiftedRect.top);
 
-    // 1. Тонкие траектории активных клонов (10-14% прозрачности)
+    // 1. Тонкие траектории активных клонов с учётом затухания на последнем цикле
     for (let i = 0; i < world.echoes.length; i++) {
       const echo = world.echoes[i];
-      const color = echo.isFast ? PALETTE.pathFast : PALETTE.pathNormal;
-      this.drawPolyline(ctx, echo.points, color, 1.25);
+      const baseAlpha = echo.isFast ? 0.13 : 0.11;
+      const alpha = (baseAlpha * echo.lifeAlpha).toFixed(3);
+      const rgb = echo.isFast ? PALETTE.pathFast : PALETTE.pathNormal;
+      this.drawPolyline(ctx, echo.points, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`, 1.2);
     }
 
     // Текущая записываемая линия
@@ -225,7 +273,10 @@ export class Renderer {
       this.drawPolyline(ctx, world.currentPath, PALETTE.pathCurrent, 1.0);
     }
 
-    // 2. Короткие геометрические кольца отклика (Graze / Сбор / Очистка)
+    // 2. «Призрак следующего маяка» для тактического планирования маршрута
+    this.drawNextBeaconGhost(ctx, world.nextBeacon);
+
+    // 3. Короткие геометрические кольца отклика
     for (let i = 0; i < world.rings.length; i++) {
       const ring = world.rings[i];
       const t = Math.min(1, ring.elapsed / ring.duration);
@@ -238,16 +289,24 @@ export class Renderer {
       ctx.strokeStyle = ring.color;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
+      ctx.arc(ring.x, ring.y, Math.max(0.5, radius), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 3. Маяк + дуга комбо-таймера
+    // 4. Активный маяк + орбита (если дрейфующий) + дуга комбо-таймера
     if (world.beacon) {
       const b = world.beacon;
       const mat = b.isPurge ? PALETTE.beaconPurge : PALETTE.beaconNormal;
       const breath = 1 + Math.sin(b.pulse) * 0.045;
+
+      if (b.isDrifting && b.orbitRadius > 0) {
+        ctx.strokeStyle = 'rgba(235, 241, 248, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(b.anchorX, b.anchorY, b.orbitRadius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       // Внешний контур маяка
       ctx.strokeStyle = mat.ring;
@@ -273,20 +332,37 @@ export class Renderer {
       drawTactileSphere(ctx, b.x, b.y, b.r * breath, mat, 1);
     }
 
-    // 4. Клоны (Эхо)
+    // 5. Клоны (Эхо) с 3-точечным индикатором направления и ориентированным rim light
     for (let i = 0; i < world.echoes.length; i++) {
       const echo = world.echoes[i];
       const mat = echo.isFast ? PALETTE.echoFast : PALETTE.echoNormal;
       const isActivating = echo.activationTimer > 0;
-      const alpha = isActivating ? 0.42 : 1;
+      const baseAlpha = isActivating ? 0.42 : 1.0;
+      const finalAlpha = baseAlpha * echo.lifeAlpha;
 
-      drawTactileSphere(ctx, echo.x, echo.y, echo.r, mat, alpha);
+      // Короткий минималистичный шлейф из 3 затухающих точек позади сферы
+      if (!isActivating && echo.trailDots.length > 0 && finalAlpha > 0.15) {
+        ctx.save();
+        ctx.fillStyle = mat.trail;
+        for (let d = 0; d < echo.trailDots.length; d++) {
+          const dot = echo.trailDots[d];
+          const dotRadius = Math.max(1.1, echo.r * (0.22 - d * 0.045));
+          ctx.globalAlpha = finalAlpha * (0.58 - d * 0.16);
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, dotRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
 
-      // Сжимающееся тонкое кольцо-таймер в фазе активации (1.5 сек)
+      drawTactileSphere(ctx, echo.x, echo.y, echo.r, mat, finalAlpha, echo.dirX, echo.dirY);
+
+      // Сжимающееся тонкое кольцо-таймер в фазе активации
       if (isActivating) {
-        const ratio = echo.activationTimer / CONFIG.echoActivationTime;
+        const ratio = echo.activationTimer / (echo.activationMax || CONFIG.echoActivationTime);
         const ringRadius = echo.r * (1.08 + ratio * 1.05);
         ctx.save();
+        ctx.globalAlpha = echo.lifeAlpha;
         ctx.strokeStyle = echo.isFast ? 'rgba(255, 176, 58, 0.55)' : 'rgba(220, 228, 240, 0.48)';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -296,9 +372,62 @@ export class Renderer {
       }
     }
 
-    // 5. Игрок
+    // 6. Игрок + Эхо-щит + дуга фокуса «Тактического перехвата» + мигание неуязвимости
     const skin = getSkinById(skinId);
-    drawTactileSphere(ctx, world.player.x, world.player.y, world.player.r, skin.material, 1);
+    const invulnBlink =
+      world.invulnTimer > 0 ? (Math.floor(world.invulnTimer * 18) % 2 === 0 ? 0.52 : 1.0) : 1.0;
+
+    drawTactileSphere(
+      ctx,
+      world.player.x,
+      world.player.y,
+      world.player.r,
+      skin.material,
+      invulnBlink
+    );
+
+    // Контур неуязвимости после срабатывания щита
+    if (world.invulnTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(world.player.x, world.player.y, world.player.r * 1.32, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Активное кольцо Эхо-щита вокруг сферы игрока
+    if (world.hasShield) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(235, 245, 255, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(world.player.x, world.player.y, world.player.r * 1.34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Тонкая дуга остатка ресурса фокуса при замедлении времени / перезарядке
+    if (world.isSlowMo || world.focusTime < CONFIG.focusMaxTime - 0.03) {
+      const focusRatio = Math.max(0, Math.min(1, world.focusTime / CONFIG.focusMaxTime));
+      if (focusRatio > 0.01) {
+        const startA = -Math.PI * 0.5;
+        const endA = startA + Math.PI * 2 * focusRatio;
+        ctx.save();
+        ctx.strokeStyle = world.isSlowMo
+          ? 'rgba(44, 229, 216, 0.85)'
+          : 'rgba(231, 235, 240, 0.28)';
+        ctx.lineWidth = 1.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(world.player.x, world.player.y, world.player.r * 1.62, startA, endA);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     ctx.restore();
   }
