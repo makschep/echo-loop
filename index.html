@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#111317" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Эхо-петля — Echo Loop</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Игровой HUD -->
+    <header id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-left">
+        <span id="hud-mode" class="hud-tag">КЛАССИКА</span>
+        <div class="hud-score-wrap">
+          <span id="hud-score" class="hud-score">0</span>
+          <span id="hud-combo" class="hud-combo">x1</span>
+        </div>
+        <div class="combo-bar-track">
+          <div id="hud-combo-bar" class="combo-bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-mini-stat">
+          <span class="hud-mini-label">ЭХО</span>
+          <span id="hud-echoes" class="hud-mini-val">0</span>
+        </div>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Пауза">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="8" y1="5" x2="8" y2="19"></line>
+            <line x1="16" y1="5" x2="16" y2="19"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Подсказка управления в начале раунда -->
+    <div id="touch-hint" class="touch-hint hidden">
+      Водите пальцем в любом месте экрана
+    </div>
+
+    <!-- Главное меню -->
+    <section id="screen-menu" class="screen active">
+      <div class="panel menu-panel">
+        <div class="top-bar">
+          <span class="version-label">ECHO LOOP // TMA</span>
+          <button id="btn-mute-menu" class="icon-btn" type="button" aria-label="Звук"></button>
+        </div>
+
+        <div class="hero-block">
+          <canvas id="hero-sphere-canvas" width="96" height="96"></canvas>
+          <h1 class="game-title">ЭХО-ПЕТЛЯ</h1>
+          <p class="game-subtitle">
+            Собирайте маяки. Каждый пройденный путь становится вашим отражением.
+          </p>
+        </div>
+
+        <div class="stats-strip">
+          <div class="stat-box">
+            <span class="stat-label">РЕКОРД</span>
+            <span id="menu-best-classic" class="stat-value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">ВЫЗОВ ДНЯ</span>
+            <span id="menu-best-daily" class="stat-value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">GRAZE</span>
+            <span id="menu-total-grazes" class="stat-value">0</span>
+          </div>
+        </div>
+
+        <div class="action-stack">
+          <button id="btn-play-classic" class="btn btn-primary" type="button">
+            <span>Классика</span>
+            <span class="btn-sub">Бесконечная петля</span>
+          </button>
+
+          <button id="btn-play-daily" class="btn btn-secondary" type="button">
+            <span>Вызов дня</span>
+            <span id="menu-daily-date" class="btn-sub">UTC</span>
+          </button>
+
+          <button id="btn-open-skins" class="btn btn-ghost" type="button">
+            <span>Материалы сферы</span>
+            <span id="menu-skin-count" class="btn-badge">1 / 5</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Экран выбора скинов -->
+    <section id="screen-skins" class="screen">
+      <div class="panel skins-panel">
+        <div class="modal-header">
+          <h2 class="modal-title">МАТЕРИАЛЫ СФЕРЫ</h2>
+          <button id="btn-close-skins" class="icon-btn" type="button" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="skins-list" class="skins-list"></div>
+      </div>
+    </section>
+
+    <!-- Экран паузы -->
+    <section id="screen-pause" class="screen">
+      <div class="panel compact-panel">
+        <div class="modal-header">
+          <h2 class="modal-title">ПАУЗА</h2>
+          <button id="btn-mute-pause" class="icon-btn" type="button" aria-label="Звук"></button>
+        </div>
+        <p class="pause-note">Траектории зафиксированы. Готовы продолжить цикл?</p>
+        <div class="action-stack">
+          <button id="btn-resume" class="btn btn-primary" type="button">Продолжить</button>
+          <button id="btn-restart-pause" class="btn btn-secondary" type="button">Начать заново</button>
+          <button id="btn-exit-pause" class="btn btn-ghost" type="button">В главное меню</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Экран Game Over -->
+    <section id="screen-gameover" class="screen">
+      <div class="panel gameover-panel">
+        <div class="gameover-header">
+          <div>
+            <span id="go-mode-label" class="hud-tag">КЛАССИКА</span>
+            <h2 class="gameover-title">ПЕТЛЯ ЗАМКНУЛАСЬ</h2>
+          </div>
+          <div class="gameover-score-block">
+            <span id="go-new-record" class="record-pill hidden">НОВЫЙ РЕКОРД</span>
+            <span id="go-score" class="gameover-score">0</span>
+          </div>
+        </div>
+
+        <div id="go-unlock-banner" class="unlock-banner hidden"></div>
+
+        <div class="echo-map-frame">
+          <canvas id="echo-map-canvas" width="560" height="560"></canvas>
+        </div>
+
+        <div class="go-metrics">
+          <div class="go-metric">
+            <span class="stat-label">МАЯКИ</span>
+            <span id="go-beacons" class="go-metric-val">0</span>
+          </div>
+          <div class="go-metric">
+            <span class="stat-label">GRAZE</span>
+            <span id="go-grazes" class="go-metric-val">0</span>
+          </div>
+          <div class="go-metric">
+            <span class="stat-label">ЛУЧШИЙ</span>
+            <span id="go-best" class="go-metric-val">0</span>
+          </div>
+        </div>
+
+        <div class="action-stack">
+          <button id="btn-restart-go" class="btn btn-primary" type="button">Заново</button>
+          <div class="action-row">
+            <button id="btn-share" class="btn btn-secondary flex-grow" type="button">
+              Поделиться результатом
+            </button>
+            <button id="btn-menu-go" class="btn btn-ghost" type="button" aria-label="Меню">
+              Меню
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Тост-уведомление -->
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
