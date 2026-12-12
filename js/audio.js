@@ -1,6 +1,3 @@
-// Единая мягкая пентатоническая гармония (D minor / F major pentatonic):
-// D4 (293.66), F4 (349.23), G4 (392.00), A4 (440.00), C5 (523.25),
-// D5 (587.33), F5 (698.46), G5 (783.99), A5 (880.00), C6 (1046.50)
 const PENTATONIC = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0, 1046.5];
 
 class AudioSynthesizer {
@@ -105,7 +102,6 @@ class AudioSynthesizer {
   }
 
   playCollect(combo = 1, stepIndex = 0) {
-    // Ступени комбо движутся вверх по пентатонике, создавая мелодичный поток
     const idx = Math.min(PENTATONIC.length - 2, Math.max(0, (combo - 1) + (stepIndex % 3)));
     const baseFreq = PENTATONIC[idx];
     const fifthFreq = PENTATONIC[Math.min(PENTATONIC.length - 1, idx + 2)];
@@ -128,7 +124,6 @@ class AudioSynthesizer {
   }
 
   playGraze() {
-    // Высокий короткий гармонический импульс (A5 -> C6)
     this.playTone(PENTATONIC[8], {
       type: 'triangle',
       attack: 0.003,
@@ -139,7 +134,6 @@ class AudioSynthesizer {
   }
 
   playShieldReady() {
-    // Мягкий восходящий двузвучный интервал готовности щита (F5 -> C6)
     this.playTone(PENTATONIC[6], {
       type: 'sine',
       attack: 0.004,
@@ -156,7 +150,6 @@ class AudioSynthesizer {
   }
 
   playShieldBreak() {
-    // Упругий защитный импульс поглощения удара (D5 -> D4 + гармонический обертон)
     this.playTone(PENTATONIC[5], {
       type: 'triangle',
       attack: 0.003,
@@ -174,7 +167,6 @@ class AudioSynthesizer {
   }
 
   playNeedleEye() {
-    // Хрустальный пентатонический аккорд «Игольное ушко» (D5 - F5 - A5 - C6)
     const chord = [PENTATONIC[5], PENTATONIC[6], PENTATONIC[8], PENTATONIC[9]];
     for (let i = 0; i < chord.length; i++) {
       this.playTone(chord[i], {
@@ -188,7 +180,6 @@ class AudioSynthesizer {
   }
 
   playPurge() {
-    // Глубокий очищающий бас + светлый пентатонический обертон
     this.playTone(PENTATONIC[0] * 0.75, {
       type: 'sine',
       attack: 0.01,
@@ -207,7 +198,6 @@ class AudioSynthesizer {
   }
 
   playDuelWin() {
-    // Победная восходящая фраза при побитии счёта друга
     const notes = [PENTATONIC[3], PENTATONIC[5], PENTATONIC[6], PENTATONIC[8]];
     for (let i = 0; i < notes.length; i++) {
       this.playTone(notes[i], {
@@ -218,6 +208,29 @@ class AudioSynthesizer {
         volume: 0.11
       });
     }
+  }
+
+  playLevelWin() {
+    const notes = [PENTATONIC[4], PENTATONIC[5], PENTATONIC[7], PENTATONIC[9]];
+    for (let i = 0; i < notes.length; i++) {
+      this.playTone(notes[i], {
+        type: i === 3 ? 'triangle' : 'sine',
+        delay: i * 0.065,
+        attack: 0.005,
+        decay: 0.26,
+        volume: 0.12
+      });
+    }
+  }
+
+  playTutorialStep() {
+    this.playTone(PENTATONIC[5], {
+      type: 'sine',
+      attack: 0.004,
+      decay: 0.12,
+      volume: 0.09,
+      endFreq: PENTATONIC[7]
+    });
   }
 
   playGameOver() {

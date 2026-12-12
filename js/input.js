@@ -11,6 +11,7 @@ export class InputController {
     this.target = { x: 0, y: 0 };
     this.enabled = false;
     this.hasMovedInRound = false;
+    this.totalDragDistance = 0;
 
     this.handlePointerDown = this.handlePointerDown.bind(this);
     this.handlePointerMove = this.handlePointerMove.bind(this);
@@ -41,6 +42,7 @@ export class InputController {
     this.activePointerId = null;
     this.isTouching = false;
     this.hasMovedInRound = false;
+    this.totalDragDistance = 0;
   }
 
   shiftTargetProportionally(scaleX, scaleY) {
@@ -64,9 +66,7 @@ export class InputController {
       this.lastPointer.y = e.clientY;
       try {
         this.canvas.setPointerCapture(e.pointerId);
-      } catch (_) {
-        // Не поддерживается на отдельных старых WebView
-      }
+      } catch (_) {}
     }
   }
 
@@ -82,6 +82,7 @@ export class InputController {
 
     this.target.x += dx;
     this.target.y += dy;
+    this.totalDragDistance += Math.hypot(dx, dy);
 
     if (!this.hasMovedInRound && dx * dx + dy * dy > 4) {
       this.hasMovedInRound = true;
@@ -97,18 +98,16 @@ export class InputController {
       if (this.canvas.hasPointerCapture(e.pointerId)) {
         this.canvas.releasePointerCapture(e.pointerId);
       }
-    } catch (_) {
-      // Игнорируем
-    }
+    } catch (_) {}
     this.activePointerId = null;
     this.isTouching = false;
   }
 
-  update(dt, player, arenaWidth, arenaHeight) {
-    const minX = player.r;
-    const maxX = Math.max(minX, arenaWidth - player.r);
-    const minY = player.r;
-    const maxY = Math.max(minY, arenaHeight - player.r);
+  update(dt, player, bounds, pillars = []) {
+    const minX = bounds.minX + player.r;
+    const maxX = Math.max(minX, bounds.maxX - player.r);
+    const minY = bounds.minY + player.r;
+    const maxY = Math.max(minY, bounds.maxY - player.r);
 
     this.target.x = Math.min(maxX, Math.max(minX, this.target.x));
     this.target.y = Math.min(maxY, Math.max(minY, this.target.y));
@@ -116,6 +115,29 @@ export class InputController {
     const smoothFactor = 1 - Math.exp(-CONFIG.inputSmoothing * dt);
     player.x += (this.target.x - player.x) * smoothFactor;
     player.y += (this.target.y - player.y) * smoothFactor;
+
+    // Выталкивание из круглых колонн-преград (Монолит / Восьмёрка)
+    for (let i = 0; i < pillars.length; i++) {
+      const p = pillars[i];
+      const dx = player.x - p.x;
+      const dy = player.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = player.r + p.r;
+      if (dist < minDist) {
+        const nx = dist > 1e-4 ? dx / dist : 0;
+        const ny = dist > 1e-4 ? dy / dist : 1;
+        player.x = p.x + nx * minDist;
+        player.y = p.y + ny * minDist;
+        // Мягко корректируем target, чтобы сфера не «прилипала» к колонне
+        const tdx = this.target.x - p.x;
+        const tdy = this.target.y - p.y;
+        const tDist = Math.hypot(tdx, tdy);
+        if (tDist < minDist) {
+          this.target.x = player.x;
+          this.target.y = player.y;
+        }
+      }
+    }
 
     player.x = Math.min(maxX, Math.max(minX, player.x));
     player.y = Math.min(maxY, Math.max(minY, player.y));

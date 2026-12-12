@@ -1,4 +1,5 @@
 import { SKINS, getSkinById } from './config.js';
+import { LEVELS } from './levels.js';
 import { getTodayUTC } from './rng.js';
 import { tg } from './telegram.js';
 
@@ -15,7 +16,14 @@ function createDefaultState() {
     totalGames: 0,
     selectedSkin: 'ceramic',
     unlockedSkins: ['ceramic'],
-    muted: false
+    muted: false,
+    // Новые поля v3.0 (полностью совместимы со старым сейвом v1/v2)
+    hintsEnabled: true,
+    onboardingDone: false,
+    usedSlowMoEver: false,
+    focusReminderShown: false,
+    unlockedLevel: 1,
+    levelStars: {}
   };
 }
 
@@ -49,6 +57,26 @@ class StorageManager {
       ...(Array.isArray(s2.unlockedSkins) ? s2.unlockedSkins : [])
     ]);
 
+    const mergedStars = {};
+    const stars1 = s1.levelStars && typeof s1.levelStars === 'object' ? s1.levelStars : {};
+    const stars2 = s2.levelStars && typeof s2.levelStars === 'object' ? s2.levelStars : {};
+    for (let i = 1; i <= LEVELS.length; i++) {
+      const v = Math.max(Number(stars1[i]) || 0, Number(stars2[i]) || 0);
+      if (v > 0) mergedStars[i] = Math.min(3, v);
+    }
+
+    let highestUnlocked = Math.max(
+      1,
+      Number(s1.unlockedLevel) || 1,
+      Number(s2.unlockedLevel) || 1
+    );
+    for (let i = 1; i < LEVELS.length; i++) {
+      if ((mergedStars[i] || 0) >= 1) {
+        highestUnlocked = Math.max(highestUnlocked, i + 1);
+      }
+    }
+    highestUnlocked = Math.min(LEVELS.length, highestUnlocked);
+
     const merged = {
       bestClassic: Math.max(Number(s1.bestClassic) || 0, Number(s2.bestClassic) || 0),
       bestDaily: Math.max(daily1, daily2),
@@ -63,7 +91,13 @@ class StorageManager {
       totalGames: Math.max(Number(s1.totalGames) || 0, Number(s2.totalGames) || 0),
       selectedSkin: s2.selectedSkin || s1.selectedSkin || 'ceramic',
       unlockedSkins: Array.from(unlockedSet),
-      muted: Boolean(s2.muted ?? s1.muted)
+      muted: Boolean(s2.muted ?? s1.muted),
+      hintsEnabled: Boolean(s2.hintsEnabled ?? s1.hintsEnabled ?? true),
+      onboardingDone: Boolean(s1.onboardingDone || s2.onboardingDone),
+      usedSlowMoEver: Boolean(s1.usedSlowMoEver || s2.usedSlowMoEver),
+      focusReminderShown: Boolean(s1.focusReminderShown || s2.focusReminderShown),
+      unlockedLevel: highestUnlocked,
+      levelStars: mergedStars
     };
 
     for (const skin of SKINS) {
@@ -107,9 +141,7 @@ class StorageManager {
     const serialized = JSON.stringify(this.state);
     try {
       window.localStorage.setItem(LOCAL_KEY, serialized);
-    } catch (_) {
-      // localStorage может быть недоступен в приватном режиме
-    }
+    } catch (_) {}
     tg.cloudSet(CLOUD_KEY, serialized);
   }
 
@@ -125,13 +157,56 @@ class StorageManager {
     this.normalizeDailyDate();
     return {
       ...this.state,
-      unlockedSkins: [...this.state.unlockedSkins]
+      unlockedSkins: [...this.state.unlockedSkins],
+      levelStars: { ...this.state.levelStars }
     };
+  }
+
+  getTotalStars() {
+    let sum = 0;
+    for (let i = 1; i <= LEVELS.length; i++) {
+      sum += Number(this.state.levelStars[i]) || 0;
+    }
+    return sum;
+  }
+
+  getCompletedLevelsCount() {
+    let count = 0;
+    for (let i = 1; i <= LEVELS.length; i++) {
+      if ((Number(this.state.levelStars[i]) || 0) >= 1) count++;
+    }
+    return count;
   }
 
   setMuted(muted) {
     this.state.muted = Boolean(muted);
     this.save();
+  }
+
+  setHintsEnabled(enabled) {
+    this.state.hintsEnabled = Boolean(enabled);
+    this.save();
+  }
+
+  setOnboardingDone() {
+    if (!this.state.onboardingDone) {
+      this.state.onboardingDone = true;
+      this.save();
+    }
+  }
+
+  markSlowMoUsed() {
+    if (!this.state.usedSlowMoEver) {
+      this.state.usedSlowMoEver = true;
+      this.save();
+    }
+  }
+
+  markFocusReminderShown() {
+    if (!this.state.focusReminderShown) {
+      this.state.focusReminderShown = true;
+      this.save();
+    }
   }
 
   selectSkin(skinId) {
@@ -141,7 +216,53 @@ class StorageManager {
     return true;
   }
 
-  recordGameResult({ mode, score, grazes, dateStr }) {
+  checkNewSkins() {
+    const newlyUnlocked = [];
+    for (const skin of SKINS) {
+      if (!this.state.unlockedSkins.includes(skin.id) && skin.isUnlocked(this.state)) {
+        this.state.unlockedSkins.push(skin.id);
+        newlyUnlocked.push(skin);
+      }
+    }
+    return newlyUnlocked;
+  }
+
+  recordLevelResult({ levelId, won, stars, grazes, usedSlowMo }) {
+    this.state.totalGames += 1;
+    this.state.totalGrazes += Math.max(0, Number(grazes) || 0);
+    if (usedSlowMo) {
+      this.state.usedSlowMoEver = true;
+    }
+
+    if (levelId >= 1 && won) {
+      this.state.onboardingDone = true;
+    }
+
+    let prevStars = Number(this.state.levelStars[levelId]) || 0;
+    let bestStars = prevStars;
+    let nextLevelUnlocked = false;
+
+    if (won) {
+      bestStars = Math.max(prevStars, Math.min(3, Math.max(1, stars)));
+      this.state.levelStars[levelId] = bestStars;
+      if (levelId < LEVELS.length && this.state.unlockedLevel < levelId + 1) {
+        this.state.unlockedLevel = levelId + 1;
+        nextLevelUnlocked = true;
+      }
+    }
+
+    const newlyUnlocked = this.checkNewSkins();
+    this.save();
+
+    return {
+      prevStars,
+      bestStars,
+      nextLevelUnlocked,
+      newlyUnlocked
+    };
+  }
+
+  recordGameResult({ mode, score, grazes, dateStr, usedSlowMo }) {
     this.normalizeDailyDate();
     const actualToday = getTodayUTC();
     const playedDate = dateStr || actualToday;
@@ -149,6 +270,9 @@ class StorageManager {
 
     this.state.totalGames += 1;
     this.state.totalGrazes += Math.max(0, Number(grazes) || 0);
+    if (usedSlowMo) {
+      this.state.usedSlowMoEver = true;
+    }
 
     if (mode === 'daily') {
       if (playedDate === actualToday) {
@@ -163,21 +287,14 @@ class StorageManager {
           isNewRecord = true;
         }
       }
-    } else {
+    } else if (mode === 'classic') {
       if (score > this.state.bestClassic) {
         this.state.bestClassic = score;
         isNewRecord = score > 0;
       }
     }
 
-    const newlyUnlocked = [];
-    for (const skin of SKINS) {
-      if (!this.state.unlockedSkins.includes(skin.id) && skin.isUnlocked(this.state)) {
-        this.state.unlockedSkins.push(skin.id);
-        newlyUnlocked.push(skin);
-      }
-    }
-
+    const newlyUnlocked = this.checkNewSkins();
     this.save();
 
     const bestScore =

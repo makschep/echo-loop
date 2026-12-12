@@ -38,7 +38,16 @@ export function mulberry32(seed) {
   };
 }
 
-export function createRNG(mode, dateStr = getTodayUTC()) {
+export function createRNG(mode, dateStr = getTodayUTC(), customSeedStr = null) {
+  if (customSeedStr) {
+    const seed = hashDateToSeed(customSeedStr);
+    return {
+      mode,
+      dateStr,
+      next: mulberry32(seed)
+    };
+  }
+
   if (mode === 'daily') {
     const seed = hashDateToSeed(`ECHO_LOOP_DAILY_${dateStr}`);
     return {

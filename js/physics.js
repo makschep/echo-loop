@@ -1,10 +1,6 @@
 import { CONFIG } from './config.js';
 import { createRNG, getTodayUTC } from './rng.js';
 
-/**
- * Плавный интеграл трапецеидального профиля скорости (C1-гладкий ease-in-out на краях
- * и строго постоянная линейная скорость на основном среднем участке маршрута).
- */
 function smoothTrapezoidProgress(t, easeFrac = CONFIG.echoEaseFraction) {
   if (t <= 0) return 0;
   if (t >= 1) return 1;
@@ -21,10 +17,6 @@ function smoothTrapezoidProgress(t, easeFrac = CONFIG.echoEaseFraction) {
   return 1 - (0.5 * rem - (e / (2 * Math.PI)) * Math.sin((Math.PI * rem) / e)) / norm;
 }
 
-/**
- * Вычисляет координаты и направление клона по параметризации длины дуги (cumDist)
- * с плавной паузой разворота в крайних точках пинг-понг маршрута.
- */
 export function sampleArcPingPong(echo, motionTime) {
   const pts = echo.points;
   if (!pts || pts.length === 0) {
@@ -107,17 +99,32 @@ export class GameWorld {
     this.echoRadius = 11.2;
     this.beaconRadius = 11.8;
 
-    this.mode = 'classic';
+    this.mode = 'classic'; // 'classic' | 'daily' | 'level' | 'tutorial'
+    this.levelConfig = null;
     this.dateStr = getTodayUTC();
     this.rng = createRNG('classic', this.dateStr);
 
     this.player = { x: 180, y: 280, r: 14 };
-    this.beacon = null;
+    this.beacons = [];
     this.nextBeacon = null;
     this.echoes = [];
+    this.pillars = [];
     this.allRoundPaths = [];
     this.beaconHistory = [];
     this.rings = [];
+
+    // Динамическое сжатие рамки («Дыхание рамки» / Босс фаза 3)
+    this.shrinkRatio = 0;
+    this.targetShrinkRatio = 0;
+
+    // Интерактивный 20-сек туториал
+    this.tutorialStep = 0; // 1: сдвинуть, 2: отпустить палец (фокус), 3: собрать маяк и сделать Graze/2-й маяк
+    this.tutorialPrompt = '';
+
+    // Напольные подсказки для уровней/контекста
+    this.floorText = '';
+    this.floorSubText = '';
+    this.floorTextAlpha = 0;
 
     this.currentPath = [];
     this.segmentTime = 0;
@@ -125,33 +132,38 @@ export class GameWorld {
 
     this.score = 0;
     this.beaconsCollected = 0;
+    this.spawnSerial = 0;
     this.grazes = 0;
     this.combo = 1;
+    this.maxComboReached = 1;
     this.comboTimer = 0;
 
-    // Эхо-щит и неуязвимость
     this.shieldCharge = 0;
     this.hasShield = false;
+    this.shieldsChargedTotal = 0;
+    this.shieldsBrokenTotal = 0;
+    this.needleEyesTotal = 0;
     this.invulnTimer = 0;
 
-    // Детектор «Игольного ушка»
     this.roundSimTime = 0;
     this.lastGrazeEvent = null;
     this.lastNeedleTime = -10;
 
-    // «Тактический перехват» (замедление времени)
     this.focusTime = CONFIG.focusMaxTime;
+    this.focusUsedTotal = 0;
     this.timeScale = 1.0;
     this.isSlowMo = false;
 
-    // Микро-хитстоп и упругое смещение арены
     this.hitstopTimer = 0;
     this.arenaSpring = { x: 0, y: 0, vx: 0, vy: 0 };
-
-    // Счётчик обычных маяков после 12-го для Дрейфующего маяка
     this.post12NormalCounter = 0;
 
+    this.crossToggle = 0;
+    this.bossPhase = 1;
+
     this.isOver = false;
+    this.isVictory = false;
+    this.failReason = '';
   }
 
   computeRadii(w, h) {
@@ -160,6 +172,19 @@ export class GameWorld {
     this.echoRadius = Number((this.playerRadius * CONFIG.echoRadiusFactor).toFixed(2));
     this.beaconRadius = Number((this.playerRadius * CONFIG.beaconRadiusFactor).toFixed(2));
     this.player.r = this.playerRadius;
+  }
+
+  getActiveBounds() {
+    const insetX = this.width * this.shrinkRatio * 0.5;
+    const insetY = this.height * this.shrinkRatio * 0.5;
+    return {
+      minX: insetX,
+      maxX: this.width - insetX,
+      minY: insetY,
+      maxY: this.height - insetY,
+      width: this.width - insetX * 2,
+      height: this.height - insetY * 2
+    };
   }
 
   setArenaSize(w, h) {
@@ -181,8 +206,14 @@ export class GameWorld {
         b.y *= sy;
       };
 
-      scaleBeacon(this.beacon);
+      for (const b of this.beacons) scaleBeacon(b);
       scaleBeacon(this.nextBeacon);
+
+      for (const p of this.pillars) {
+        p.x = p.nx * newW;
+        p.y = p.ny * newH;
+        p.r = Math.min(newW, newH) * p.rRatio;
+      }
 
       for (const pt of this.currentPath) {
         pt.x *= sx;
@@ -202,7 +233,9 @@ export class GameWorld {
         const effLen = Math.max(CONFIG.minArcEffectiveLength, echo.totalLength);
         echo.travelDuration = effLen / echo.speedPx;
         echo.cycleDuration = 2 * (echo.travelDuration + CONFIG.echoTurnaroundPause);
-        echo.maxActiveTime = echo.cycleDuration * CONFIG.echoMaxCycles;
+        if (!echo.isEternal) {
+          echo.maxActiveTime = echo.cycleDuration * CONFIG.echoMaxCycles;
+        }
       }
 
       for (const record of this.allRoundPaths) {
@@ -221,39 +254,59 @@ export class GameWorld {
     this.width = newW;
     this.height = newH;
     this.computeRadii(newW, newH);
-    if (this.beacon) this.beacon.r = this.beaconRadius;
+    for (const b of this.beacons) b.r = this.beaconRadius;
     if (this.nextBeacon) this.nextBeacon.r = this.beaconRadius;
     for (const echo of this.echoes) {
       echo.r = this.echoRadius;
     }
   }
 
-  reset(mode, width, height, customDateStr = null) {
+  reset(mode, width, height, options = {}) {
     this.width = Math.max(220, width);
     this.height = Math.max(260, height);
     this.computeRadii(this.width, this.height);
 
-    this.mode = mode === 'daily' ? 'daily' : 'classic';
-    this.dateStr = customDateStr || getTodayUTC();
-    this.rng = createRNG(this.mode, this.dateStr);
+    this.mode = mode;
+    this.levelConfig = mode === 'level' ? options.levelConfig || null : null;
+    this.dateStr = options.customDateStr || getTodayUTC();
 
-    this.player.x = this.width * 0.5;
-    this.player.y = this.height * 0.5;
+    if (mode === 'level' && this.levelConfig) {
+      this.rng = createRNG('level', this.dateStr, `ECHO_LOOP_LEVEL_V3_${this.levelConfig.id}`);
+    } else if (mode === 'tutorial') {
+      this.rng = createRNG('tutorial', this.dateStr, 'ECHO_LOOP_TUTORIAL_V3');
+    } else {
+      this.rng = createRNG(this.mode === 'daily' ? 'daily' : 'classic', this.dateStr);
+    }
+
+    const pStart = this.levelConfig?.playerStart || { x: 0.5, y: 0.5 };
+    this.player.x = this.width * pStart.x;
+    this.player.y = this.height * pStart.y;
     this.player.r = this.playerRadius;
 
+    this.beacons = [];
+    this.nextBeacon = null;
     this.echoes = [];
+    this.pillars = [];
     this.allRoundPaths = [];
     this.beaconHistory = [];
     this.rings = [];
 
+    this.shrinkRatio = 0;
+    this.targetShrinkRatio = 0;
+
     this.score = 0;
     this.beaconsCollected = 0;
+    this.spawnSerial = 0;
     this.grazes = 0;
     this.combo = 1;
+    this.maxComboReached = 1;
     this.comboTimer = 0;
 
     this.shieldCharge = 0;
     this.hasShield = false;
+    this.shieldsChargedTotal = 0;
+    this.shieldsBrokenTotal = 0;
+    this.needleEyesTotal = 0;
     this.invulnTimer = 0;
 
     this.roundSimTime = 0;
@@ -261,21 +314,198 @@ export class GameWorld {
     this.lastNeedleTime = -10;
 
     this.focusTime = CONFIG.focusMaxTime;
+    this.focusUsedTotal = 0;
     this.timeScale = 1.0;
     this.isSlowMo = false;
 
     this.hitstopTimer = 0;
     this.arenaSpring = { x: 0, y: 0, vx: 0, vy: 0 };
     this.post12NormalCounter = 0;
+    this.crossToggle = 0;
+    this.bossPhase = 1;
 
     this.isOver = false;
+    this.isVictory = false;
+    this.failReason = '';
+
+    this.tutorialStep = 0;
+    this.tutorialPrompt = '';
+    this.floorText = '';
+    this.floorSubText = '';
+    this.floorTextAlpha = 0;
 
     this.startNewPathSegment();
-    this.beacon = this.generateBeaconCandidate(1, this.player.x, this.player.y);
-    this.nextBeacon = this.generateBeaconCandidate(2, this.beacon.anchorX, this.beacon.anchorY);
+
+    if (this.mode === 'tutorial') {
+      this.setupTutorial();
+      return;
+    }
+
+    if (this.levelConfig) {
+      this.setupLevelEntities(this.levelConfig, Boolean(options.hintsEnabled));
+    }
+
+    const twin = this.isTwinBeaconsActive();
+    const b1 = this.nextSpawnedBeacon(this.player.x, this.player.y);
+    this.beacons.push(b1);
+
+    if (twin) {
+      const b2 = this.nextSpawnedBeacon(b1.anchorX, b1.anchorY);
+      this.beacons.push(b2);
+    }
+
+    this.nextBeacon = this.nextSpawnedBeacon(b1.anchorX, b1.anchorY);
+  }
+
+  setupTutorial() {
+    this.tutorialStep = 1;
+    this.floorText = 'ШАГ 1/3 • ДВИЖЕНИЕ';
+    this.floorSubText = 'Проведите пальцем в любом месте экрана';
+    this.floorTextAlpha = 1;
+    this.beacons = [];
+    this.nextBeacon = null;
+  }
+
+  advanceTutorialStep(step) {
+    this.tutorialStep = step;
+    if (step === 2) {
+      // Создаём медленного тренировочного часового в центре и просим отпустить палец
+      this.spawnSentry({
+        x1: 0.20,
+        y1: 0.46,
+        x2: 0.80,
+        y2: 0.46,
+        speed: 110,
+        phase: 0
+      }, 901);
+      this.floorText = 'ШАГ 2/3 • ПЕРЕХВАТ ВРЕМЕНИ';
+      this.floorSubText = 'Отпустите палец от экрана, чтобы замедлить эхо до 25%';
+      this.floorTextAlpha = 1;
+      if (this.callbacks.onTutorialStep) this.callbacks.onTutorialStep(2);
+    } else if (step === 3) {
+      this.floorText = 'ШАГ 3/3 • ПЕТЛЯ И МАЯКИ';
+      this.floorSubText = 'Соберите 2 маяка, огибая отражения';
+      this.floorTextAlpha = 1;
+      const b1 = this.nextSpawnedBeacon(this.player.x, this.player.y);
+      this.beacons = [b1];
+      this.nextBeacon = this.nextSpawnedBeacon(b1.anchorX, b1.anchorY);
+      if (this.callbacks.onTutorialStep) this.callbacks.onTutorialStep(3);
+    } else if (step === 4) {
+      this.isOver = true;
+      this.isVictory = true;
+      if (this.callbacks.onTutorialComplete) {
+        this.callbacks.onTutorialComplete();
+      }
+    }
+  }
+
+  setupLevelEntities(lvl, hintsEnabled) {
+    // Колонны-монолиты
+    if (Array.isArray(lvl.pillars)) {
+      for (const p of lvl.pillars) {
+        this.pillars.push({
+          nx: p.x,
+          ny: p.y,
+          rRatio: p.rRatio,
+          x: p.x * this.width,
+          y: p.y * this.height,
+          r: Math.min(this.width, this.height) * p.rRatio
+        });
+      }
+    }
+
+    // Вечные часовые
+    if (Array.isArray(lvl.sentries)) {
+      for (let i = 0; i < lvl.sentries.length; i++) {
+        this.spawnSentry(lvl.sentries[i], 800 + i);
+      }
+    }
+
+    // Цепная реакция: стартуем с полным таймером комбо со старта движения
+    if (lvl.chainReaction) {
+      this.comboTimer = CONFIG.comboWindow;
+    }
+
+    if (hintsEnabled && lvl.floorHint) {
+      this.floorText = `УРОВЕНЬ ${lvl.id} • ${lvl.name.toUpperCase()}`;
+      this.floorSubText = lvl.floorHint;
+      this.floorTextAlpha = 1;
+    }
+  }
+
+  spawnSentry(def, id) {
+    const p1 = { x: def.x1 * this.width, y: def.y1 * this.height };
+    const p2 = { x: def.x2 * this.width, y: def.y2 * this.height };
+    const pts = [p1, p2];
+    const { cumDist, totalLength } = buildCumulativeDistances(pts);
+    const speedPx = def.speed || 115;
+    const effLen = Math.max(CONFIG.minArcEffectiveLength, totalLength);
+    const travelDuration = effLen / speedPx;
+    const cycleDuration = 2 * (travelDuration + CONFIG.echoTurnaroundPause);
+
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const d = Math.hypot(dx, dy) || 1;
+
+    const echo = {
+      id,
+      points: pts,
+      cumDist,
+      totalLength,
+      speedPx,
+      travelDuration,
+      cycleDuration,
+      maxActiveTime: Infinity,
+      motionElapsed: (def.phase || 0) * cycleDuration,
+      activeElapsed: 0,
+      isFast: false,
+      isSentry: true,
+      isEternal: true,
+      activationMax: 0.9,
+      activationTimer: 0.9,
+      forceFading: false,
+      forceFadeTimer: 0,
+      lifeAlpha: 1.0,
+      grazeCooldown: 0,
+      x: p1.x,
+      y: p1.y,
+      dirX: dx / d,
+      dirY: dy / d,
+      trailDots: [],
+      r: this.echoRadius
+    };
+
+    const initPos = sampleArcPingPong(echo, echo.motionElapsed);
+    echo.x = initPos.x;
+    echo.y = initPos.y;
+    this.echoes.push(echo);
+  }
+
+  isTwinBeaconsActive() {
+    if (!this.levelConfig) return false;
+    if (this.levelConfig.twinBeacons) return true;
+    if (this.levelConfig.bossPhases && this.bossPhase === 2) return true;
+    return false;
+  }
+
+  isBreathingArenaActive() {
+    if (!this.levelConfig) return false;
+    if (this.levelConfig.breathingArena) return true;
+    if (this.levelConfig.bossPhases && this.bossPhase === 3) return true;
+    return false;
+  }
+
+  getPurgeInterval() {
+    if (this.levelConfig && this.levelConfig.purgeInterval) {
+      return this.levelConfig.purgeInterval;
+    }
+    return CONFIG.purgeBeaconInterval;
   }
 
   getDynamicEchoCap() {
+    if (this.levelConfig && this.levelConfig.echoCap) {
+      return this.levelConfig.echoCap;
+    }
     const progress = Math.min(1, this.beaconsCollected / CONFIG.echoCapMaxAtBeacon);
     return Math.min(
       CONFIG.echoCapMax,
@@ -342,10 +572,11 @@ export class GameWorld {
   computeCloneBaseSpeed(beaconIndex) {
     const raw = CONFIG.echoBaseSpeed + (beaconIndex - 1) * CONFIG.echoSpeedPerBeacon;
     const clamped = Math.min(CONFIG.echoMaxSpeed, raw);
-    if (beaconIndex <= CONFIG.earlyEchoCount) {
+    const levelMult = this.levelConfig?.speedMult || 1.0;
+    if (!this.levelConfig && beaconIndex <= CONFIG.earlyEchoCount) {
       return clamped * CONFIG.earlyEchoSpeedMult;
     }
-    return clamped;
+    return clamped * levelMult;
   }
 
   buildEchoFromCurrentPath(beaconIndex) {
@@ -365,9 +596,9 @@ export class GameWorld {
 
     const { cumDist, totalLength } = buildCumulativeDistances(rawPoints);
 
-    const isFast =
-      beaconIndex >= CONFIG.fastEchoStartBeacon &&
-      beaconIndex % CONFIG.fastEchoInterval === 0;
+    const fastStart = this.levelConfig?.fastStart ?? CONFIG.fastEchoStartBeacon;
+    const fastInterval = this.levelConfig?.fastInterval ?? CONFIG.fastEchoInterval;
+    const isFast = beaconIndex >= fastStart && beaconIndex % fastInterval === 0;
 
     const baseSpeed = this.computeCloneBaseSpeed(beaconIndex);
     const speedPx = isFast ? baseSpeed * CONFIG.fastEchoSpeed : baseSpeed;
@@ -375,11 +606,10 @@ export class GameWorld {
     const travelDuration = effectiveLength / speedPx;
     const cycleDuration = 2 * (travelDuration + CONFIG.echoTurnaroundPause);
     const activationTime =
-      beaconIndex <= CONFIG.earlyEchoCount
+      !this.levelConfig && beaconIndex <= CONFIG.earlyEchoCount
         ? CONFIG.earlyEchoActivationTime
         : CONFIG.echoActivationTime;
 
-    // Начальный вектор направления движения
     let initDirX = 1;
     let initDirY = 0;
     for (let i = 1; i < rawPoints.length; i++) {
@@ -393,6 +623,8 @@ export class GameWorld {
       }
     }
 
+    const isEternal = Boolean(this.levelConfig?.eternalEchoes);
+
     const echo = {
       id: beaconIndex,
       points: rawPoints,
@@ -401,10 +633,12 @@ export class GameWorld {
       speedPx,
       travelDuration,
       cycleDuration,
-      maxActiveTime: cycleDuration * CONFIG.echoMaxCycles,
+      maxActiveTime: isEternal ? Infinity : cycleDuration * CONFIG.echoMaxCycles,
       motionElapsed: 0,
       activeElapsed: 0,
       isFast,
+      isSentry: false,
+      isEternal,
       activationMax: activationTime,
       activationTimer: activationTime,
       forceFading: false,
@@ -430,45 +664,110 @@ export class GameWorld {
 
   enforceDynamicEchoCap() {
     const cap = this.getDynamicEchoCap();
-    const nonFading = this.echoes.filter((e) => !e.forceFading);
-    if (nonFading.length <= cap) return;
+    const playerClones = this.echoes.filter((e) => !e.isSentry && !e.forceFading);
+    if (playerClones.length <= cap) return;
 
-    const excess = nonFading.length - cap;
+    const excess = playerClones.length - cap;
     for (let i = 0; i < excess; i++) {
-      nonFading[i].forceFading = true;
-      nonFading[i].forceFadeTimer = CONFIG.echoForceFadeTime;
+      playerClones[i].forceFading = true;
+      playerClones[i].forceFadeTimer = CONFIG.echoForceFadeTime;
     }
   }
 
+  isInsideAnyPillar(x, y, clearance) {
+    for (let i = 0; i < this.pillars.length; i++) {
+      const p = this.pillars[i];
+      if (Math.hypot(x - p.x, y - p.y) < p.r + clearance) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  nextSpawnedBeacon(refX, refY) {
+    this.spawnSerial += 1;
+    return this.generateBeaconCandidate(this.spawnSerial, refX, refY);
+  }
+
   generateBeaconCandidate(beaconIndex, refX, refY) {
-    const isPurge = beaconIndex % CONFIG.purgeBeaconInterval === 0;
+    const purgeInt = this.getPurgeInterval();
+    const isPurge = this.mode !== 'tutorial' && beaconIndex % purgeInt === 0;
     let isDrifting = false;
 
-    if (!isPurge && beaconIndex >= CONFIG.driftBeaconStart) {
-      if (this.post12NormalCounter % CONFIG.driftBeaconInterval === 0) {
+    if (!isPurge) {
+      if (this.levelConfig?.allDrifting) {
         isDrifting = true;
+      } else if (this.levelConfig?.bossPhases && beaconIndex >= 11) {
+        isDrifting = true;
+      } else if (!this.levelConfig && beaconIndex >= CONFIG.driftBeaconStart) {
+        if (this.post12NormalCounter % CONFIG.driftBeaconInterval === 0) {
+          isDrifting = true;
+        }
+        this.post12NormalCounter += 1;
       }
-      this.post12NormalCounter += 1;
     }
 
+    const bounds = this.getActiveBounds();
     const orbitExtra = isDrifting ? CONFIG.driftOrbitRadius + 4 : 0;
-    const marginX = this.width * CONFIG.beaconEdgeMarginRatio + orbitExtra;
-    const marginY = this.height * CONFIG.beaconEdgeMarginRatio + orbitExtra;
-    const spanX = Math.max(20, this.width - marginX * 2);
-    const spanY = Math.max(20, this.height - marginY * 2);
+    const marginX = bounds.width * CONFIG.beaconEdgeMarginRatio + orbitExtra;
+    const marginY = bounds.height * CONFIG.beaconEdgeMarginRatio + orbitExtra;
+    const minBX = bounds.minX + marginX;
+    const maxBX = Math.max(minBX + 10, bounds.maxX - marginX);
+    const minBY = bounds.minY + marginY;
+    const maxBY = Math.max(minBY + 10, bounds.maxY - marginY);
 
-    const minRefDist = this.width * CONFIG.beaconMinPlayerDistRatio;
+    const minRefDist = bounds.width * CONFIG.beaconMinPlayerDistRatio;
     const minEchoDist = CONFIG.beaconMinEchoRadiiFactor * (this.beaconRadius + this.echoRadius);
+    const pillarClearance = this.beaconRadius * 2.1 + orbitExtra;
     const activeEchoes = this.echoes.filter((e) => e.activationTimer <= 0 && !e.forceFading);
 
-    let chosenX = marginX + spanX * 0.5;
-    let chosenY = marginY + spanY * 0.5;
+    // Специальные паттерны для обучающих/тактических уровней
+    if (this.levelConfig?.crossSpawn) {
+      const anchors = [
+        { x: 0.22, y: 0.22 },
+        { x: 0.78, y: 0.78 },
+        { x: 0.78, y: 0.22 },
+        { x: 0.22, y: 0.78 }
+      ];
+      const pt = anchors[this.crossToggle % anchors.length];
+      this.crossToggle += 1;
+      const cx = minBX + (maxBX - minBX) * pt.x;
+      const cy = minBY + (maxBY - minBY) * pt.y;
+      return this.createBeaconObject(cx, cy, beaconIndex, isPurge, isDrifting);
+    }
+
+    if (this.levelConfig?.crossVertical) {
+      const topSide = this.crossToggle % 2 === 0;
+      this.crossToggle += 1;
+      const cx = minBX + (0.25 + this.rng.next() * 0.5) * (maxBX - minBX);
+      const cy = topSide
+        ? minBY + this.rng.next() * 0.22 * (maxBY - minBY)
+        : minBY + (0.78 + this.rng.next() * 0.22) * (maxBY - minBY);
+      return this.createBeaconObject(cx, cy, beaconIndex, isPurge, isDrifting);
+    }
+
+    let chosenX = (minBX + maxBX) * 0.5;
+    let chosenY = (minBY + maxBY) * 0.5;
     let bestFallbackScore = -1;
     let foundStrict = false;
 
-    for (let attempt = 0; attempt < 90; attempt++) {
-      const cx = marginX + this.rng.next() * spanX;
-      const cy = marginY + this.rng.next() * spanY;
+    for (let attempt = 0; attempt < 95; attempt++) {
+      const cx = minBX + this.rng.next() * (maxBX - minBX);
+      const cy = minBY + this.rng.next() * (maxBY - minBY);
+
+      if (this.isInsideAnyPillar(cx, cy, pillarClearance)) {
+        continue;
+      }
+
+      // Избегаем наложения на уже стоящие на поле парные маяки
+      let tooCloseToExistingBeacon = false;
+      for (let b = 0; b < this.beacons.length; b++) {
+        if (Math.hypot(cx - this.beacons[b].anchorX, cy - this.beacons[b].anchorY) < minRefDist * 0.85) {
+          tooCloseToExistingBeacon = true;
+          break;
+        }
+      }
+      if (tooCloseToExistingBeacon) continue;
 
       const distRef = Math.hypot(cx - refX, cy - refY);
       if (distRef < minRefDist) {
@@ -501,6 +800,10 @@ export class GameWorld {
       }
     }
 
+    return this.createBeaconObject(chosenX, chosenY, beaconIndex, isPurge, isDrifting);
+  }
+
+  createBeaconObject(chosenX, chosenY, beaconIndex, isPurge, isDrifting) {
     const orbitPhase = this.rng.next() * Math.PI * 2;
     const orbitDir = this.rng.next() < 0.5 ? 1 : -1;
     const orbitRadius = isDrifting ? CONFIG.driftOrbitRadius : 0;
@@ -523,20 +826,31 @@ export class GameWorld {
 
   ensurePromotedBeaconSafe(beacon) {
     if (!beacon) return;
+    const bounds = this.getActiveBounds();
     const orbitExtra = beacon.isDrifting ? beacon.orbitRadius + 4 : 0;
-    const minX = this.width * CONFIG.beaconEdgeMarginRatio + orbitExtra;
-    const maxX = Math.max(minX, this.width - minX);
-    const minY = this.height * CONFIG.beaconEdgeMarginRatio + orbitExtra;
-    const maxY = Math.max(minY, this.height - minY);
+    const minX = bounds.minX + bounds.width * CONFIG.beaconEdgeMarginRatio + orbitExtra;
+    const maxX = Math.max(minX + 8, bounds.maxX - bounds.width * CONFIG.beaconEdgeMarginRatio - orbitExtra);
+    const minY = bounds.minY + bounds.height * CONFIG.beaconEdgeMarginRatio + orbitExtra;
+    const maxY = Math.max(minY + 8, bounds.maxY - bounds.height * CONFIG.beaconEdgeMarginRatio - orbitExtra);
+
+    beacon.anchorX = Math.min(maxX, Math.max(minX, beacon.anchorX));
+    beacon.anchorY = Math.min(maxY, Math.max(minY, beacon.anchorY));
 
     const minEchoDist = CONFIG.beaconMinEchoRadiiFactor * (this.beaconRadius + this.echoRadius);
-    const minPlayerDist = this.width * CONFIG.beaconMinPlayerDistRatio * 0.78;
+    const minPlayerDist = bounds.width * CONFIG.beaconMinPlayerDistRatio * 0.75;
+    const pillarClearance = this.beaconRadius * 2.0 + orbitExtra;
     const activeEchoes = this.echoes.filter((e) => e.activationTimer <= 0 && e.lifeAlpha > 0.25);
 
     const checkPoint = (ax, ay) => {
+      if (this.isInsideAnyPillar(ax, ay, pillarClearance)) return false;
       const bx = ax + Math.cos(beacon.orbitPhase) * beacon.orbitRadius;
       const by = ay + Math.sin(beacon.orbitPhase) * beacon.orbitRadius;
       if (Math.hypot(bx - this.player.x, by - this.player.y) < minPlayerDist) return false;
+      for (let b = 0; b < this.beacons.length; b++) {
+        if (this.beacons[b] !== beacon && Math.hypot(ax - this.beacons[b].anchorX, ay - this.beacons[b].anchorY) < minPlayerDist) {
+          return false;
+        }
+      }
       for (let i = 0; i < activeEchoes.length; i++) {
         if (Math.hypot(bx - activeEchoes[i].x, by - activeEchoes[i].y) < minEchoDist) {
           return false;
@@ -551,7 +865,6 @@ export class GameWorld {
       return;
     }
 
-    // Детерминированный поиск ближайшей безопасной точки по концентрическим кольцам
     const radii = [28, 56, 86, 118, 152];
     const angles = 12;
     for (let rIdx = 0; rIdx < radii.length; rIdx++) {
@@ -583,8 +896,55 @@ export class GameWorld {
     });
   }
 
-  collectBeacon() {
-    const collected = this.beacon;
+  checkLevelVictory() {
+    if (this.mode !== 'level' || !this.levelConfig) return false;
+    const lvl = this.levelConfig;
+    if (this.beaconsCollected < lvl.targetBeacons) return false;
+    if (lvl.requireShieldCharged && this.shieldsChargedTotal < 1) return false;
+    if (lvl.requireNeedle && this.needleEyesTotal < 1) return false;
+
+    this.isOver = true;
+    this.isVictory = true;
+    const summary = this.getRoundSummary();
+    if (this.callbacks.onLevelWin) {
+      this.callbacks.onLevelWin(summary);
+    }
+    return true;
+  }
+
+  updateBossPhases() {
+    if (!this.levelConfig?.bossPhases) return;
+    if (this.beaconsCollected >= 5 && this.bossPhase === 1) {
+      this.bossPhase = 2;
+      // В фазе 2 убираем стартовых часовых и включаем парные маяки
+      for (const e of this.echoes) {
+        if (e.isSentry) {
+          e.forceFading = true;
+          e.forceFadeTimer = 0.7;
+        }
+      }
+      if (this.beacons.length < 2) {
+        const extra = this.nextSpawnedBeacon(this.player.x, this.player.y);
+        this.beacons.push(extra);
+      }
+      if (this.callbacks.onPhaseChange) {
+        this.callbacks.onPhaseChange('ФАЗА II • ДВОЙНОЙ РЕЗОНАНС');
+      }
+    } else if (this.beaconsCollected >= 10 && this.bossPhase === 2) {
+      this.bossPhase = 3;
+      if (this.beacons.length > 1) {
+        this.beacons.length = 1;
+      }
+      this.targetShrinkRatio = 0.16;
+      if (this.callbacks.onPhaseChange) {
+        this.callbacks.onPhaseChange('ФАЗА III • СЖАТИЕ И ОРБИТЫ');
+      }
+    }
+  }
+
+  collectBeacon(beaconIdx) {
+    const collected = this.beacons[beaconIdx];
+    this.beacons.splice(beaconIdx, 1);
     this.beaconsCollected += 1;
 
     if (this.beaconsCollected === 1) {
@@ -594,6 +954,7 @@ export class GameWorld {
     } else {
       this.combo = 1;
     }
+    this.maxComboReached = Math.max(this.maxComboReached, this.combo);
     this.comboTimer = CONFIG.comboWindow;
 
     const gained = 1 * this.combo;
@@ -605,30 +966,78 @@ export class GameWorld {
       isPurge: collected.isPurge
     });
 
-    if (collected.isPurge && this.echoes.length > 0) {
-      const removeCount = Math.min(CONFIG.purgeRemoveCount, this.echoes.length);
-      this.echoes.splice(0, removeCount);
+    // Очищающий маяк удаляет только клоны игрока (часовые остаются)
+    const removableClones = this.echoes.filter((e) => !e.isSentry);
+    if (collected.isPurge) {
+      if (this.isBreathingArenaActive()) {
+        this.targetShrinkRatio = 0;
+      }
+      if (removableClones.length > 0) {
+        let toRemove = Math.min(CONFIG.purgeRemoveCount, removableClones.length);
+        for (let i = 0; i < this.echoes.length && toRemove > 0; i++) {
+          if (!this.echoes[i].isSentry) {
+            this.echoes.splice(i, 1);
+            i--;
+            toRemove--;
+          }
+        }
+      }
       this.addRing(collected.x, collected.y, collected.r, this.width * 0.4, 0.44, '#2ce5d8');
       this.triggerHitstop(CONFIG.hitstopDuration);
       this.triggerArenaImpulse(collected.x - this.width * 0.5, collected.y - this.height * 0.5, 2.5);
       if (this.callbacks.onPurge) {
-        this.callbacks.onPurge(removeCount);
+        this.callbacks.onPurge();
       }
     } else {
       this.addRing(collected.x, collected.y, collected.r, collected.r * 2.8, 0.28, '#e7ebf0');
+      if (this.isBreathingArenaActive()) {
+        this.targetShrinkRatio = Math.min(0.22, this.targetShrinkRatio + 0.065);
+      }
     }
 
     this.buildEchoFromCurrentPath(this.beaconsCollected);
     this.startNewPathSegment();
 
-    // Продвигаем «призрак» следующего маяка в активный маяк и генерируем новый призрак
-    this.beacon = this.nextBeacon || this.generateBeaconCandidate(this.beaconsCollected + 1, this.player.x, this.player.y);
-    this.ensurePromotedBeaconSafe(this.beacon);
-    this.nextBeacon = this.generateBeaconCandidate(
-      this.beaconsCollected + 2,
-      this.beacon.anchorX,
-      this.beacon.anchorY
-    );
+    if (this.mode === 'tutorial') {
+      if (this.beaconsCollected >= 2) {
+        this.advanceTutorialStep(4);
+        return;
+      }
+      const nextB = this.nextBeacon || this.nextSpawnedBeacon(this.player.x, this.player.y);
+      this.ensurePromotedBeaconSafe(nextB);
+      this.beacons.push(nextB);
+      this.nextBeacon = this.nextSpawnedBeacon(nextB.anchorX, nextB.anchorY);
+      if (this.callbacks.onCollect) {
+        this.callbacks.onCollect({
+          score: this.score,
+          combo: this.combo,
+          beacons: this.beaconsCollected,
+          isPurge: collected.isPurge
+        });
+      }
+      return;
+    }
+
+    // Проверка победы в уровне
+    if (this.checkLevelVictory()) {
+      return;
+    }
+
+    this.updateBossPhases();
+
+    // Продвигаем призрак в активный маяк
+    const promoted = this.nextBeacon || this.nextSpawnedBeacon(this.player.x, this.player.y);
+    this.ensurePromotedBeaconSafe(promoted);
+    this.beacons.push(promoted);
+
+    const desiredCount = this.isTwinBeaconsActive() ? 2 : 1;
+    while (this.beacons.length < desiredCount) {
+      const extra = this.nextSpawnedBeacon(promoted.anchorX, promoted.anchorY);
+      this.ensurePromotedBeaconSafe(extra);
+      this.beacons.push(extra);
+    }
+
+    this.nextBeacon = this.nextSpawnedBeacon(promoted.anchorX, promoted.anchorY);
 
     if (this.callbacks.onCollect) {
       this.callbacks.onCollect({
@@ -643,6 +1052,7 @@ export class GameWorld {
   updateTimeScale(rawDt, wantsSlowMo) {
     if (wantsSlowMo && this.focusTime > 0.01) {
       this.focusTime = Math.max(0, this.focusTime - rawDt);
+      this.focusUsedTotal += rawDt;
       this.isSlowMo = this.focusTime > 0;
     } else {
       this.isSlowMo = false;
@@ -682,7 +1092,6 @@ export class GameWorld {
       }
     }
 
-    // 3 минималистичные точки шлейфа строго позади по дуге траектории
     echo.trailDots.length = 0;
     if (echo.totalLength >= 4) {
       const stepTime = Math.min(0.055, (echo.r * 0.72) / Math.max(60, echo.speedPx));
@@ -698,11 +1107,14 @@ export class GameWorld {
     const echo = this.echoes[echoIndex];
     this.hasShield = false;
     this.shieldCharge = 0;
+    this.shieldsBrokenTotal += 1;
     this.invulnTimer = CONFIG.shieldInvulnDuration;
 
     const hitX = echo.x;
     const hitY = echo.y;
-    this.echoes.splice(echoIndex, 1);
+    if (!echo.isSentry) {
+      this.echoes.splice(echoIndex, 1);
+    }
 
     this.triggerHitstop(CONFIG.hitstopDuration);
     this.triggerArenaImpulse(this.player.x - hitX, this.player.y - hitY, 3.0);
@@ -719,16 +1131,19 @@ export class GameWorld {
     this.score += CONFIG.grazeBonusPoints;
     this.grazes += 1;
 
-    // Продление комбо-таймера на +1.0 сек за опасное сближение
+    const extendSec = this.levelConfig?.chainReaction
+      ? CONFIG.chainGrazeExtend
+      : CONFIG.grazeComboExtend;
+
     if (this.comboTimer > 0) {
-      this.comboTimer = Math.min(CONFIG.comboWindow, this.comboTimer + CONFIG.grazeComboExtend);
+      this.comboTimer = Math.min(CONFIG.comboWindow, this.comboTimer + extendSec);
     }
 
     const midX = (this.player.x + echo.x) * 0.5;
     const midY = (this.player.y + echo.y) * 0.5;
     this.addRing(midX, midY, this.player.r * 0.85, this.player.r * 2.4, 0.24, '#8ad8ff');
 
-    // Проверка «Игольного ушка» (двойной Graze от двух разных клонов в окне 0.25 сек)
+    // Проверка «Игольного ушка»
     if (
       this.lastGrazeEvent &&
       this.lastGrazeEvent.echoId !== echo.id &&
@@ -739,9 +1154,13 @@ export class GameWorld {
       this.lastGrazeEvent = null;
 
       this.score += CONFIG.needleBonusPoints;
+      this.needleEyesTotal += 1;
       const wasShielded = this.hasShield;
       this.shieldCharge = CONFIG.shieldGrazesRequired;
       this.hasShield = true;
+      if (!wasShielded) {
+        this.shieldsChargedTotal += 1;
+      }
 
       this.triggerHitstop(CONFIG.hitstopDuration);
       this.triggerArenaImpulse(0, -1, 2.2);
@@ -755,6 +1174,7 @@ export class GameWorld {
           shieldJustCharged: !wasShielded
         });
       }
+      this.checkLevelVictory();
       return;
     }
 
@@ -763,12 +1183,12 @@ export class GameWorld {
       time: this.roundSimTime
     };
 
-    // Накопление заряда Эхо-щита (каждые 3 Graze)
     let shieldJustReady = false;
     if (!this.hasShield) {
       this.shieldCharge = Math.min(CONFIG.shieldGrazesRequired, this.shieldCharge + 1);
       if (this.shieldCharge >= CONFIG.shieldGrazesRequired) {
         this.hasShield = true;
+        this.shieldsChargedTotal += 1;
         shieldJustReady = true;
         this.addRing(this.player.x, this.player.y, this.player.r * 1.9, this.player.r * 1.25, 0.26, '#2ce5d8');
       }
@@ -781,15 +1201,42 @@ export class GameWorld {
         shieldJustReady
       });
     }
+
+    this.checkLevelVictory();
   }
 
-  update(rawDt, wantsSlowMo = false) {
+  update(rawDt, wantsSlowMo = false, dragDistance = 0) {
     this.updateArenaSpring(rawDt);
     if (this.isOver) return;
 
+    // Плавное дыхание рамки арены
+    if (Math.abs(this.shrinkRatio - this.targetShrinkRatio) > 0.0005) {
+      const sLerp = 1 - Math.exp(-3.5 * rawDt);
+      this.shrinkRatio += (this.targetShrinkRatio - this.shrinkRatio) * sLerp;
+      const bounds = this.getActiveBounds();
+      for (const b of this.beacons) {
+        const pad = b.r * 1.6 + b.orbitRadius;
+        b.anchorX = Math.min(bounds.maxX - pad, Math.max(bounds.minX + pad, b.anchorX));
+        b.anchorY = Math.min(bounds.maxY - pad, Math.max(bounds.minY + pad, b.anchorY));
+      }
+    }
+
     this.updateTimeScale(rawDt, wantsSlowMo);
 
-    // Микро-хитстоп замораживает симуляцию на ~40 мс для ощущения веса удара
+    // Интерактивная логика 20-сек туториала
+    if (this.mode === 'tutorial') {
+      if (this.tutorialStep === 1 && dragDistance >= 48) {
+        this.advanceTutorialStep(2);
+      } else if (this.tutorialStep === 2 && this.focusUsedTotal >= 0.24) {
+        this.advanceTutorialStep(3);
+      }
+    }
+
+    // Постепенное приглушение подсказки на полу после начала активной игры
+    if (this.mode !== 'tutorial' && this.floorTextAlpha > 0 && this.beaconsCollected >= 2) {
+      this.floorTextAlpha = Math.max(0.28, this.floorTextAlpha - rawDt * 0.4);
+    }
+
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
       return;
@@ -802,29 +1249,47 @@ export class GameWorld {
       this.invulnTimer = Math.max(0, this.invulnTimer - simDt);
     }
 
-    // Таймер комбо
+    // Таймер комбо (и проверка режима «Цепная реакция» на уровне 13)
     if (this.comboTimer > 0) {
-      this.comboTimer = Math.max(0, this.comboTimer - simDt);
+      const allowDrain = !this.levelConfig?.chainReaction || dragDistance > 6 || this.beaconsCollected > 0;
+      if (allowDrain) {
+        this.comboTimer = Math.max(0, this.comboTimer - simDt);
+      }
       if (this.comboTimer === 0) {
         this.combo = 1;
+        if (this.levelConfig?.chainReaction) {
+          this.isOver = true;
+          this.isVictory = false;
+          this.failReason = 'Комбо-цепь прервалась — не давайте таймеру погаснуть';
+          this.triggerArenaImpulse(0, 1, 2.8);
+          if (this.callbacks.onGameOver) {
+            this.callbacks.onGameOver(this.getRoundSummary());
+          }
+          return;
+        }
       }
     }
 
-    // Запись траектории игрока
     this.recordPlayerStep(simDt);
 
-    // Дрейф и проверка сбора активного маяка
-    if (this.beacon) {
-      this.beacon.pulse += simDt * 3.2;
-      if (this.beacon.isDrifting) {
-        this.beacon.orbitPhase += simDt * CONFIG.driftOrbitSpeed * this.beacon.orbitDir;
-        this.beacon.x = this.beacon.anchorX + Math.cos(this.beacon.orbitPhase) * this.beacon.orbitRadius;
-        this.beacon.y = this.beacon.anchorY + Math.sin(this.beacon.orbitPhase) * this.beacon.orbitRadius;
+    // Обновление и проверка сбора активных маяков
+    for (let bIdx = this.beacons.length - 1; bIdx >= 0; bIdx--) {
+      const b = this.beacons[bIdx];
+      b.pulse += simDt * 3.2;
+      if (b.isDrifting) {
+        b.orbitPhase += simDt * CONFIG.driftOrbitSpeed * b.orbitDir;
+        b.x = b.anchorX + Math.cos(b.orbitPhase) * b.orbitRadius;
+        b.y = b.anchorY + Math.sin(b.orbitPhase) * b.orbitRadius;
+      } else {
+        b.x = b.anchorX;
+        b.y = b.anchorY;
       }
 
-      const distBeacon = Math.hypot(this.player.x - this.beacon.x, this.player.y - this.beacon.y);
-      if (distBeacon <= this.player.r + this.beacon.r) {
-        this.collectBeacon();
+      const distBeacon = Math.hypot(this.player.x - b.x, this.player.y - b.y);
+      if (distBeacon <= this.player.r + b.r) {
+        this.collectBeacon(bIdx);
+        if (this.isOver) return;
+        break;
       }
     }
 
@@ -834,7 +1299,6 @@ export class GameWorld {
       echo.motionElapsed += simDt;
       this.updateEchoMotionAndTrail(echo);
 
-      // Ускоренное затухание при вытеснении потолком клонов
       if (echo.forceFading) {
         echo.forceFadeTimer -= simDt;
         if (echo.forceFadeTimer <= 0) {
@@ -849,28 +1313,27 @@ export class GameWorld {
         continue;
       }
 
-      // Счётчик активной жизни (4 полных цикла туда-обратно)
-      echo.activeElapsed += simDt;
-      const remainingLife = echo.maxActiveTime - echo.activeElapsed;
-      if (remainingLife <= 0) {
-        this.echoes.splice(i, 1);
-        continue;
-      }
+      if (!echo.isEternal) {
+        echo.activeElapsed += simDt;
+        const remainingLife = echo.maxActiveTime - echo.activeElapsed;
+        if (remainingLife <= 0) {
+          this.echoes.splice(i, 1);
+          continue;
+        }
 
-      // На последнем цикле или за 1.5 сек до исчезновения клон плавно затухает
-      const lastCycleWindow = Math.max(CONFIG.echoFadeDuration, echo.cycleDuration);
-      if (remainingLife < lastCycleWindow) {
-        const naturalAlpha = Math.max(0, remainingLife / lastCycleWindow);
-        echo.lifeAlpha = echo.forceFading ? Math.min(echo.lifeAlpha, naturalAlpha) : naturalAlpha;
-      } else if (!echo.forceFading) {
-        echo.lifeAlpha = 1.0;
+        const lastCycleWindow = Math.max(CONFIG.echoFadeDuration, echo.cycleDuration);
+        if (remainingLife < lastCycleWindow) {
+          const naturalAlpha = Math.max(0, remainingLife / lastCycleWindow);
+          echo.lifeAlpha = echo.forceFading ? Math.min(echo.lifeAlpha, naturalAlpha) : naturalAlpha;
+        } else if (!echo.forceFading) {
+          echo.lifeAlpha = 1.0;
+        }
       }
 
       if (echo.grazeCooldown > 0) {
         echo.grazeCooldown = Math.max(0, echo.grazeCooldown - simDt);
       }
 
-      // Почти растворившийся клон на последних мгновениях не убивает игрока
       if (echo.lifeAlpha < 0.22) {
         continue;
       }
@@ -884,12 +1347,19 @@ export class GameWorld {
         if (this.invulnTimer > 0) {
           continue;
         }
+        if (this.mode === 'tutorial') {
+          // В 20-сек туториале нельзя умереть — мягкий толчок и короткая неуязвимость
+          this.invulnTimer = 0.8;
+          this.addRing(this.player.x, this.player.y, this.player.r, this.player.r * 2.2, 0.24, '#ffffff');
+          continue;
+        }
         if (this.hasShield) {
           this.handleShieldAbsorb(i);
           continue;
         }
 
         this.isOver = true;
+        this.isVictory = false;
         this.triggerArenaImpulse(this.player.x - echo.x, this.player.y - echo.y, 3.2);
         if (this.callbacks.onGameOver) {
           this.callbacks.onGameOver(this.getRoundSummary());
@@ -899,10 +1369,11 @@ export class GameWorld {
 
       if (dist < grazeDist && echo.grazeCooldown <= 0) {
         this.registerGraze(echo);
+        if (this.isOver) return;
       }
     }
 
-    // Обновление коротких геометрических колец отклика
+    // Обновление колец
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const ring = this.rings[i];
       ring.elapsed += simDt;
@@ -921,17 +1392,40 @@ export class GameWorld {
       });
     }
 
+    let starsEarned = 0;
+    if (this.mode === 'level' && this.levelConfig && this.isVictory) {
+      starsEarned = this.levelConfig.evalStars({
+        maxCombo: this.maxComboReached,
+        grazes: this.grazes,
+        focusUsedTime: this.focusUsedTotal,
+        endedWithShield: this.hasShield,
+        shieldsBroken: this.shieldsBrokenTotal,
+        shieldsCharged: this.shieldsChargedTotal,
+        needleEyes: this.needleEyesTotal
+      });
+    }
+
     return {
       mode: this.mode,
+      levelId: this.levelConfig ? this.levelConfig.id : null,
+      levelName: this.levelConfig ? this.levelConfig.name : null,
+      won: this.isVictory,
+      stars: starsEarned,
+      failReason: this.failReason,
       dateStr: this.dateStr,
       score: this.score,
       beacons: this.beaconsCollected,
+      targetBeacons: this.levelConfig ? this.levelConfig.targetBeacons : null,
       grazes: this.grazes,
+      maxCombo: this.maxComboReached,
+      needleEyes: this.needleEyesTotal,
+      shieldsCharged: this.shieldsChargedTotal,
+      usedSlowMo: this.focusUsedTotal >= 0.15,
       arenaWidth: this.width,
       arenaHeight: this.height,
       paths: finalPaths,
       beaconNodes: [...this.beaconHistory],
-      crashPoint: { x: this.player.x, y: this.player.y }
+      crashPoint: this.isVictory ? null : { x: this.player.x, y: this.player.y }
     };
   }
 }

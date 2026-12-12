@@ -10,7 +10,7 @@ export const CONFIG = {
   sphereRadiusRatio: 0.036,
   sphereRadiusMin: 11,
   sphereRadiusMax: 17,
-  echoRadiusFactor: 0.80,   // Клоны на 20% компактнее игрока
+  echoRadiusFactor: 0.80,
   beaconRadiusFactor: 0.84,
 
   // Управление (relative drag)
@@ -19,19 +19,19 @@ export const CONFIG = {
 
   // «Тактический перехват» (замедление времени при отрыве пальца)
   slowMoScale: 0.25,
-  focusMaxTime: 1.1,        // 1.1 сек реального времени
-  focusRegenDuration: 2.2,  // Восстановление за ~2.2 сек касания
+  focusMaxTime: 1.1,
+  focusRegenDuration: 2.2,
   timeScaleLerpSpeed: 14,
 
-  // Запись и параметризация траектории Эха по длине дуги
+  // Параметризация траектории Эха по длине дуги
   recordMinInterval: 0.016,
-  recordMinDistSq: 4,       // 2 px в квадрате
-  minArcEffectiveLength: 48,// Минимальная виртуальная длина пути (против дрожания)
-  echoBaseSpeed: 135,       // Базовая скорость клонов (px/сек)
-  echoMaxSpeed: 215,        // Потолок базовой скорости клонов (px/сек)
-  echoSpeedPerBeacon: 3.1,  // Плавный прирост скорости с каждым маяком
-  echoTurnaroundPause: 0.23,// Плавная пауза разворота в крайних точках (сек)
-  echoEaseFraction: 0.20,   // Доля пути для плавного разгона/торможения (ease-in-out)
+  recordMinDistSq: 4,
+  minArcEffectiveLength: 48,
+  echoBaseSpeed: 135,
+  echoMaxSpeed: 215,
+  echoSpeedPerBeacon: 3.1,
+  echoTurnaroundPause: 0.23,
+  echoEaseFraction: 0.20,
 
   // Плавная кривая входа (первые 3 клона)
   earlyEchoCount: 3,
@@ -40,32 +40,33 @@ export const CONFIG = {
   echoActivationTime: 1.5,
 
   // Затухание эха и контроль плотности арены
-  echoMaxCycles: 4,         // 4 полных цикла туда-обратно
-  echoFadeDuration: 1.5,    // Плавное затухание за 1.5 сек до исчезновения
-  echoForceFadeTime: 0.85,  // Ускоренное затухание при превышении потолка
-  echoCapStart: 5,          // Потолок клонов на старте
-  echoCapMax: 8,            // Максимальный потолок клонов
-  echoCapMaxAtBeacon: 25,   // К какому маяку достигается потолок 8
+  echoMaxCycles: 4,
+  echoFadeDuration: 1.5,
+  echoForceFadeTime: 0.85,
+  echoCapStart: 5,
+  echoCapMax: 8,
+  echoCapMaxAtBeacon: 25,
 
   // Хитбоксы и правила спавна маяка
   collisionRadiusFactor: 0.78,
   beaconEdgeMarginRatio: 0.14,
-  beaconMinPlayerDistRatio: 0.35,
-  beaconMinEchoRadiiFactor: 2.5,
+  beaconMinPlayerDistRatio: 0.34,
+  beaconMinEchoRadiiFactor: 2.4,
 
   // Опасное сближение (Graze), Эхо-щит и «Игольное ушко»
-  grazeRadiusFactor: 1.65,
-  grazeCooldown: 0.8,
+  grazeRadiusFactor: 1.68,
+  grazeCooldown: 0.75,
   grazeBonusPoints: 1,
-  grazeComboExtend: 1.0,    // +1.0 сек к таймеру комбо за Graze
-  shieldGrazesRequired: 3,  // Каждые 3 Graze дают Эхо-щит
-  shieldInvulnDuration: 1.0,// 1.0 сек неуязвимости после срабатывания щита
-  needleWindow: 0.25,       // Окно двойного Graze для «Игольного ушка»
+  grazeComboExtend: 1.0,
+  chainGrazeExtend: 1.2,
+  shieldGrazesRequired: 3,
+  shieldInvulnDuration: 1.0,
+  needleWindow: 0.28,
   needleCooldown: 0.4,
   needleBonusPoints: 5,
 
   // Тактильный отклик (Game Feel)
-  hitstopDuration: 0.04,    // 40 мс микро-хитстоп
+  hitstopDuration: 0.04,
 
   // Комбо
   comboWindow: 5.5,
@@ -75,11 +76,11 @@ export const CONFIG = {
   fastEchoStartBeacon: 8,
   fastEchoInterval: 4,
   fastEchoSpeed: 1.25,
-  purgeBeaconInterval: 7,   // Каждый 7-й маяк — Очищающий
+  purgeBeaconInterval: 7,
   purgeRemoveCount: 2,
-  driftBeaconStart: 12,     // С 12-го маяка каждый 4-й обычный маяк — Дрейфующий
+  driftBeaconStart: 12,
   driftBeaconInterval: 4,
-  driftOrbitRadius: 25,
+  driftOrbitRadius: 24,
   driftOrbitSpeed: 1.55
 };
 
@@ -88,11 +89,12 @@ export const PALETTE = {
   bgArena: '#14171c',
   arenaBorder: 'rgba(255, 255, 255, 0.08)',
   arenaCorner: 'rgba(255, 255, 255, 0.22)',
-  arenaCornerSlowMo: 'rgba(44, 229, 216, 0.62)',
+  arenaCornerSlowMo: 'rgba(44, 229, 216, 0.65)',
   arenaGrid: 'rgba(255, 255, 255, 0.025)',
 
   pathNormal: [218, 226, 238],
   pathFast: [255, 176, 58],
+  pathSentry: [148, 163, 184],
   pathCurrent: 'rgba(255, 255, 255, 0.06)',
 
   echoNormal: {
@@ -111,6 +113,22 @@ export const PALETTE = {
     rim: '#ffb03a',
     trail: 'rgba(255, 176, 58, 0.50)',
     specular: 'rgba(255, 214, 153, 0.22)'
+  },
+
+  echoSentry: {
+    highlight: '#687488',
+    mid: '#29303b',
+    core: '#12151a',
+    rim: '#7dd3fc',
+    trail: 'rgba(125, 211, 252, 0.42)',
+    specular: 'rgba(255, 255, 255, 0.22)'
+  },
+
+  pillar: {
+    top: '#242933',
+    mid: '#191d24',
+    core: '#101318',
+    rim: 'rgba(255, 255, 255, 0.16)'
   },
 
   beaconNormal: {
@@ -200,6 +218,73 @@ export const SKINS = [
     },
     isUnlocked: (stats) => stats.bestDailyEver >= 15,
     getProgress: (stats) => `${Math.min(15, stats.bestDailyEver)}/15`
+  },
+  {
+    id: 'quartz',
+    name: 'Кварцевый монолит',
+    conditionText: 'Пройдите все 15 уровней кампании',
+    material: {
+      highlight: '#e8fffb',
+      mid: '#79c2be',
+      core: '#1d4042',
+      rim: '#64ffda',
+      specular: 'rgba(255, 255, 255, 0.52)'
+    },
+    isUnlocked: (stats) => {
+      const stars = stats.levelStars || {};
+      let completed = 0;
+      for (let i = 1; i <= 15; i++) {
+        if ((stars[i] || 0) >= 1) completed++;
+      }
+      return completed >= 15;
+    },
+    getProgress: (stats) => {
+      const stars = stats.levelStars || {};
+      let completed = 0;
+      for (let i = 1; i <= 15; i++) {
+        if ((stars[i] || 0) >= 1) completed++;
+      }
+      return `${completed}/15 ур.`;
+    }
+  }
+];
+
+export const GUIDE_CARDS = [
+  {
+    id: 'echo',
+    title: 'Эхо и Призрак цели',
+    desc: 'Каждый путь к маяку порождает клона, повторяющего маршрут туда-обратно 4 цикла. Пунктирная точка заранее показывает следующий маяк.',
+    previewType: 'echo'
+  },
+  {
+    id: 'focus',
+    title: 'Тактический перехват',
+    desc: 'Отпустите палец от экрана — время замедлится до 25% на 1.1 сек. Идеально, чтобы переставить палец и прочитать окно между клонами.',
+    previewType: 'focus'
+  },
+  {
+    id: 'graze',
+    title: 'Graze и Эхо-щит',
+    desc: 'Проскользните вплотную к клону для бонуса +1 и продления комбо. Каждые 3 Graze заряжают Эхо-щит, поглощающий одно столкновение.',
+    previewType: 'graze'
+  },
+  {
+    id: 'purge',
+    title: 'Очищающий маяк',
+    desc: 'Бирюзовый маяк удаляет с арены 2 самых старых ваших отражения и мгновенно разгружает пространство.',
+    previewType: 'purge'
+  },
+  {
+    id: 'fast',
+    title: 'Ускоренное эхо и Орбита',
+    desc: 'Янтарные клоны двигаются на 25% быстрее — чертите для них короткие пути у бортов. Дрейфующие маяки плавно скользят по орбите.',
+    previewType: 'fast'
+  },
+  {
+    id: 'needle',
+    title: 'Игольное ушко',
+    desc: 'Проскок между двумя клонами одновременно даёт +5 очков и мгновенно полностью заряжает Эхо-щит.',
+    previewType: 'needle'
   }
 ];
 

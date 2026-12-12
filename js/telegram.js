@@ -17,15 +17,11 @@ class TelegramAdapter {
 
     try {
       wa.ready();
-    } catch (_) {
-      // Игнорируем в обычном браузере
-    }
+    } catch (_) {}
 
     try {
       wa.expand();
-    } catch (_) {
-      // Игнорируем
-    }
+    } catch (_) {}
 
     try {
       if (typeof wa.disableVerticalSwipes === 'function') {
@@ -33,9 +29,7 @@ class TelegramAdapter {
           wa.disableVerticalSwipes();
         }
       }
-    } catch (_) {
-      // Не поддерживается клиентом
-    }
+    } catch (_) {}
 
     try {
       if (hasContext && typeof wa.requestFullscreen === 'function') {
@@ -43,9 +37,7 @@ class TelegramAdapter {
           wa.requestFullscreen();
         }
       }
-    } catch (_) {
-      // Fullscreen опционален
-    }
+    } catch (_) {}
 
     try {
       if (typeof wa.setHeaderColor === 'function') {
@@ -54,18 +46,14 @@ class TelegramAdapter {
       if (typeof wa.setBackgroundColor === 'function') {
         wa.setBackgroundColor('#0e1013');
       }
-    } catch (_) {
-      // Игнорируем на старых клиентах
-    }
+    } catch (_) {}
 
     this.syncSafeArea();
     if (typeof wa.onEvent === 'function') {
       try {
         wa.onEvent('safeAreaChanged', () => this.syncSafeArea());
         wa.onEvent('contentSafeAreaChanged', () => this.syncSafeArea());
-      } catch (_) {
-        // События поддерживаются с Bot API 8.0+
-      }
+      } catch (_) {}
     }
   }
 
@@ -92,9 +80,7 @@ class TelegramAdapter {
       if (typeof tgParam === 'string' && tgParam.trim().length > 0) {
         return tgParam.trim();
       }
-    } catch (_) {
-      // Fallback к query-параметру
-    }
+    } catch (_) {}
 
     try {
       const params = new URLSearchParams(window.location.search);
@@ -102,9 +88,7 @@ class TelegramAdapter {
       if (typeof urlParam === 'string' && urlParam.trim().length > 0) {
         return urlParam.trim();
       }
-    } catch (_) {
-      // Игнорируем
-    }
+    } catch (_) {}
 
     return null;
   }
@@ -113,7 +97,6 @@ class TelegramAdapter {
     const raw = this.getStartParam();
     if (!raw) return null;
 
-    // Формат 1: d_YYYYMMDD_SCORE (Вызов дня)
     const dailyMatch = /^d_(\d{8})_(\d{1,6})$/.exec(raw);
     if (dailyMatch) {
       const dateStr = expandCompactDate(dailyMatch[1]);
@@ -128,7 +111,6 @@ class TelegramAdapter {
       }
     }
 
-    // Формат 2: c_SCORE (Классика)
     const classicMatch = /^c_(\d{1,6})$/.exec(raw);
     if (classicMatch) {
       const targetScore = parseInt(classicMatch[1], 10);
@@ -234,27 +216,21 @@ class TelegramAdapter {
     if (!this.isTelegram || !this.webapp || !this.webapp.HapticFeedback) return;
     try {
       this.webapp.HapticFeedback.impactOccurred(style);
-    } catch (_) {
-      // Игнорируем
-    }
+    } catch (_) {}
   }
 
   hapticNotification(type = 'error') {
     if (!this.isTelegram || !this.webapp || !this.webapp.HapticFeedback) return;
     try {
       this.webapp.HapticFeedback.notificationOccurred(type);
-    } catch (_) {
-      // Игнорируем
-    }
+    } catch (_) {}
   }
 
   hapticSelection() {
     if (!this.isTelegram || !this.webapp || !this.webapp.HapticFeedback) return;
     try {
       this.webapp.HapticFeedback.selectionChanged();
-    } catch (_) {
-      // Игнорируем
-    }
+    } catch (_) {}
   }
 }
 
